@@ -1,0 +1,232 @@
+/**
+ * nexusHttpProxy.js — NXR-07 standalone OpenAI/Anthropic/Hermes/OpenClaw public endpoint server.
+ *
+ * Security controls:
+ *   - Loopback default (127.0.0.1:20128). Refuses non-loopback bind without explicit apiKey (CWE-306).
+ *   - Constant-time Bearer token comparison via crypto.timingSafeEqual (CWE-208).
+ *   - Upstream URL validated via resolveNexusP2pBaseUrl (HTTPS off-loopback, no userinfo, CWE-319/918).
+ *   - redirect: "error" on every upstream fetch (CWE-601 / CWE-918).
+ *   - Body cap 4 MiB (CWE-400), strict tenant-scoped peer moderation (CWE-639), X-P2P-Exclude-Peers
+ *     header emission (NXR-05, max 64 hashed public peer IDs), explicit blocked-peer refusal (403).
+ *   - Never logs caller API keys or raw upstream credentials (CWE-532).
+ */
+import crypto from "node:crypto";
+import http from "node:http";
+import { deduplicateNexusCatalog, resolveGeneralizedRoute, stripNexusPrefix } from "./nexusCatalogDedup.js";
+import { buildClientPresets } from "./nexusClientPresets.js";
+import { resolveNexusP2pBaseUrl, resolveNexusP2pRequest, NexusP2pSelectorError } from "./nexusP2p.js";
+import { PeerModerationError, PeerModerationStore } from "./nexusPeerModeration.js";
+
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
+const DEFAULT_HOST = "127.0.0.1";
+const DEFAULT_PORT = 20128;
+
+function isLoopbackHost(host) {
+  const h = String(host || "").replace(/^\[|\]$/g, "").toLowerCase();
+  return h === "localhost" || h === "::1" || /^127(\.\d{1,3}){3}$/.test(h);
+}
+
+function hashTenant(token) {
+  if (!token) return "local-loopback";
+  return "key-" + crypto.createHash("sha256").update(token).digest("hex").slice(0, 16);
+}
+
+function safeEqual(a, b) {
+  const ba = Buffer.from(String(a || ""), "utf8");
+  const bb = Buffer.from(String(b || ""), "utf8");
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
+function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "Content-Length": Buffer.byteLength(body),
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(body);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on("data", (chunk) => {
+      total += chunk.length;
+      if (total > MAX_BODY_BYTES) {
+        reject(new PeerModerationError("request body exceeds 4 MiB cap", 413));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+function extractBearer(req) {
+  const auth = req.headers.authorization || "";
+  if (auth.toLowerCase().startsWith("bearer ")) return auth.slice(7).trim();
+  const xKey = req.headers["x-api-key"];
+  return typeof xKey === "string" ? xKey.trim() : "";
+}
+
+/**
+ * Create a configured `nexus-router` HTTP server.
+ * @param {{ host?: string, port?: number, gatewayUrl: string, gatewayApiKey?: string, apiKey?: string, moderationStore?: PeerModerationStore, fetchImpl?: typeof fetch }} opts
+ */
+export function createNexusRouterServer(opts) {
+  const host = opts.host || DEFAULT_HOST;
+  const port = opts.port ?? DEFAULT_PORT;
+  const apiKey = opts.apiKey || "";
+  if (!isLoopbackHost(host) && !apiKey) {
+    throw new Error("Refusing to bind nexus-router to a non-loopback host without an explicit API key (CWE-306).");
+  }
+  const gatewayBase = resolveNexusP2pBaseUrl(opts.gatewayUrl);
+  const gatewayApiKey = opts.gatewayApiKey || "";
+  const moderation = opts.moderationStore || new PeerModerationStore();
+  const doFetch = opts.fetchImpl || fetch;
+
+  const upstreamHeaders = (extra = {}) => {
+    const h = { ...extra };
+    if (gatewayApiKey) h.Authorization = `Bearer ${gatewayApiKey}`;
+    return h;
+  };
+
+  const fetchJsonOptional = async (suffix) => {
+    try {
+      const r = await doFetch(`${gatewayBase}${suffix}`, {
+        method: "GET",
+        headers: upstreamHeaders(),
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
+      });
+      return r.ok ? await r.json() : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || "/", `http://${host}:${port}`);
+      const p = url.pathname;
+      const m = (req.method || "GET").toUpperCase();
+
+      if (m === "GET" && p === "/health") {
+        return sendJson(res, 200, { status: "ok", service: "nexus-router", gateway: gatewayBase });
+      }
+
+      const callerToken = extractBearer(req);
+      if (apiKey && !safeEqual(callerToken, apiKey)) {
+        return sendJson(res, 401, { error: { message: "unauthorized", code: "unauthenticated" } });
+      }
+      // Tenant ID is derived by SHA-256 prefix (never storing raw API keys, CWE-532 / CWE-639).
+      const tenant = hashTenant(callerToken);
+
+      if (m === "GET" && p === "/v1/presets") {
+        return sendJson(res, 200, { ok: true, presets: buildClientPresets(`http://${host}:${port}`) });
+      }
+
+      if (m === "GET" && p === "/v1/peers") {
+        const cap = await fetchJsonOptional("/v1/peers/capabilities");
+        return sendJson(res, 200, {
+          ok: true,
+          moderation: moderation.summary(tenant),
+          exclude_header: moderation.buildExcludePeersHeader(tenant),
+          peers: Array.isArray(cap?.data) ? cap.data : [],
+        });
+      }
+
+      if (m === "POST" && (p === "/v1/peers/block" || p === "/v1/peers/unblock")) {
+        const raw = await readBody(req);
+        const body = JSON.parse(raw.toString("utf8") || "{}");
+        const next = p.endsWith("/block")
+          ? moderation.block(tenant, body.peer_id)
+          : moderation.unblock(tenant, body.peer_id);
+        return sendJson(res, 200, {
+          ok: true,
+          moderation: next,
+          exclude_header: moderation.buildExcludePeersHeader(tenant),
+        });
+      }
+
+      if (m === "GET" && (p === "/v1/models" || p.startsWith("/v1/models/"))) {
+        const [modelsPayload, combosPayload, peersPayload] = await Promise.all([
+          fetchJsonOptional("/v1/models"),
+          fetchJsonOptional("/v1/combos"),
+          fetchJsonOptional("/v1/peers/capabilities"),
+        ]);
+        const catalog = deduplicateNexusCatalog(modelsPayload || { data: [] }, {
+          combosPayload,
+          peersPayload,
+          blockedPeerIds: moderation.blockedSet(tenant),
+        });
+        if (p === "/v1/models") {
+          return sendJson(res, 200, { object: "list", data: catalog });
+        }
+        const reqId = decodeURIComponent(p.slice("/v1/models/".length));
+        const found = catalog.find((x) => x.id === reqId || x.id === `nexus/${stripNexusPrefix(reqId)}`);
+        if (!found) return sendJson(res, 404, { error: { message: "model not found", code: "not_found" } });
+        return sendJson(res, 200, found);
+      }
+
+      if (m === "GET" && (p === "/v1/tiers" || p === "/v1/combos")) {
+        const payload = await fetchJsonOptional(p);
+        return sendJson(res, payload ? 200 : 502, payload || { error: { message: "gateway unavailable" } });
+      }
+
+      if (m === "POST" && (p === "/v1/chat/completions" || p === "/v1/messages" || p === "/v1/embeddings" || p === "/v1/agents/runs")) {
+        const raw = await readBody(req);
+        let parsed;
+        try {
+          parsed = JSON.parse(raw.toString("utf8") || "{}");
+        } catch {
+          return sendJson(res, 400, { error: { message: "invalid JSON body", code: "bad_request" } });
+        }
+        moderation.assertExplicitPeerAllowed(tenant, req.headers["x-p2p-peer"]);
+        const outHeaders = upstreamHeaders({ "Content-Type": "application/json" });
+        const excludeHeader = moderation.buildExcludePeersHeader(tenant);
+        if (excludeHeader) outHeaders["X-P2P-Exclude-Peers"] = excludeHeader;
+
+        if (typeof parsed.model === "string" && parsed.model.trim()) {
+          const gen = resolveGeneralizedRoute(parsed.model);
+          if (gen) {
+            parsed.model = gen.model;
+            Object.assign(outHeaders, gen.headers);
+          } else {
+            const stripped = stripNexusPrefix(parsed.model);
+            const resolved = resolveNexusP2pRequest(stripped, { rawHeaders: req.headers });
+            parsed.model = resolved.model;
+            Object.assign(outHeaders, resolved.headers);
+          }
+        }
+        const upstream = await doFetch(`${gatewayBase}${p}`, {
+          method: "POST",
+          headers: outHeaders,
+          body: JSON.stringify(parsed),
+          redirect: "error",
+          signal: AbortSignal.timeout(120_000),
+        });
+        const respText = await upstream.text();
+        res.writeHead(upstream.status, {
+          "Content-Type": upstream.headers.get("content-type") || "application/json",
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.end(respText);
+        return;
+      }
+
+      return sendJson(res, 404, { error: { message: "not found", code: "not_found" } });
+    } catch (err) {
+      if (err instanceof PeerModerationError || err instanceof NexusP2pSelectorError) {
+        return sendJson(res, err.status || 400, { error: { message: err.message, code: "nexus_router_refused" } });
+      }
+      return sendJson(res, 502, { error: { message: "upstream gateway error", code: "bad_gateway" } });
+    }
+  });
+
+  return server;
+}

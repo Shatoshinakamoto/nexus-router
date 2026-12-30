@@ -1,0 +1,282 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  deduplicateNexusCatalog,
+  resolveGeneralizedRoute,
+  GENERALIZED_ROUTES,
+} from "../../open-sse/nexus/nexusCatalogDedup.js";
+import { buildClientPresets } from "../../open-sse/nexus/nexusClientPresets.js";
+import { createNexusRouterServer } from "../../open-sse/nexus/nexusHttpProxy.js";
+import {
+  NexusP2pSelectorError,
+  parseSelector,
+  resolveNexusP2pBaseUrl,
+  resolveNexusP2pRequest,
+} from "../../open-sse/nexus/nexusP2p.js";
+import {
+  MAX_EXCLUDE_HEADER_IDS,
+  PeerModerationError,
+  PeerModerationStore,
+  buildAdminQuarantineRequest,
+} from "../../open-sse/nexus/nexusPeerModeration.js";
+import {
+  filterCatalogByRangeRule,
+  shouldFallbackToNetwork,
+  validateRangeComboRule,
+} from "../../open-sse/nexus/nexusRangeCombo.js";
+
+const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const makePubPeer = (n) => `peer-${n.toString(16).padStart(24, "0")}`;
+
+describe("NXR-02: security baseline & 9router selector port", () => {
+  it("usageAnalytics and usageStats do not expose raw API keys in byApiKey buckets", () => {
+    const ua = fs.readFileSync(path.join(REPO_ROOT, "src/lib/usageAnalytics.ts"), "utf8");
+    const us = fs.readFileSync(path.join(REPO_ROOT, "src/lib/usage/usageStats.ts"), "utf8");
+    assert.ok(ua.includes("getApiKeyAnalyticsKey(entry.apiKeyId, entry.apiKeyName)"));
+    assert.ok(us.includes("getApiKeyStatsKey(apiKeyId, apiKeyName)"));
+  });
+
+  it("package.json keeps CVE-2026-119375 SQLite fixes", () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
+    assert.equal(pkg.name, "nexus-router");
+    assert.equal(pkg.bin["nexus-router"], "bin/nexus-router.mjs");
+    assert.match(pkg.dependencies["sql.js"], /^\^1\.(1[7-9]|[2-9]\d)\./);
+    assert.match(pkg.optionalDependencies["better-sqlite3"], /^\^(13\.[2-9]|1[4-9]\.)/);
+  });
+
+  it("parses selectors safely and blocks header injection / insecure remote HTTP", () => {
+    const r = resolveNexusP2pRequest("qwen2.5:7b#tier=apex,engine=nexus-native,trust=trusted", {});
+    assert.equal(r.model, "qwen2.5:7b");
+    assert.equal(r.headers["X-P2P-Cluster"], "apex");
+    assert.equal(r.headers["X-P2P-Engine-Policy"], "nexus-native");
+    assert.equal(r.headers["X-P2P-Trust"], "trusted");
+
+    assert.throws(() => parseSelector("tier=apex\r\nX-Evil:1"), NexusP2pSelectorError);
+    assert.throws(() => resolveNexusP2pBaseUrl("http://remote.example.com:8080"), NexusP2pSelectorError);
+    assert.throws(() => resolveNexusP2pBaseUrl("file:///etc/passwd"), NexusP2pSelectorError);
+    assert.equal(resolveNexusP2pBaseUrl("http://127.0.0.1:8080/v1/"), "http://127.0.0.1:8080");
+    assert.equal(resolveNexusP2pBaseUrl("https://gw.example.org/"), "https://gw.example.org");
+  });
+});
+
+describe("NXR-03: deduplicated catalog & generalized routes", () => {
+  it("collapses 50 peers serving 1 model into a single catalog row with accurate counts and ranges", () => {
+    const data = [];
+    for (let i = 1; i <= 50; i++) {
+      data.push({
+        id: "qwen2.5:7b",
+        p2p: {
+          peer_id: makePubPeer(i),
+          tier: i <= 20 ? "edge" : i <= 40 ? "mid" : "apex",
+          engine: i % 2 === 0 ? "nexus-native" : "ollama",
+          trust: i <= 10 ? "trusted" : "public",
+          price_micro_usd: i <= 25 ? 0 : i * 10,
+          score: 50 + i,
+          licence: "Apache-2.0",
+        },
+      });
+    }
+    const blocked = new Set([makePubPeer(1), makePubPeer(2), makePubPeer(3)]);
+    const catalog = deduplicateNexusCatalog(
+      { data },
+      { combosPayload: { data: [{ id: "combo:fast", models: 4 }] }, blockedPeerIds: blocked }
+    );
+    const modelRows = catalog.filter((r) => !r.virtual);
+    assert.equal(modelRows.length, 1);
+    assert.equal(modelRows[0].id, "nexus/qwen2.5:7b");
+    assert.deepEqual(modelRows[0].nexus, {
+      peer_count: 50,
+      eligible_peer_count: 47,
+      blocked_peer_count: 3,
+      tiers: ["apex", "edge", "mid"],
+      engines: ["nexus-native", "ollama"],
+      trust_levels: ["public", "trusted"],
+      price_micro_usd_range: { min: 0, max: 500 },
+      score_range: { min: 51, max: 100 },
+      licence_summary: "Apache-2.0",
+    });
+
+    assert.equal(GENERALIZED_ROUTES.length, 7);
+    const auto = resolveGeneralizedRoute("nexus/auto");
+    assert.equal(auto.model, "auto");
+    assert.equal(auto.headers["X-P2P-Engine-Policy"], "auto");
+    const apex = resolveGeneralizedRoute("nexus/tier/apex");
+    assert.equal(apex.headers["X-P2P-Cluster"], "apex");
+  });
+});
+
+describe("NXR-04: range-based combo builder & fallback", () => {
+  it("filters by tier, free-only price cap, score floor, and trust level", () => {
+    const catalog = [
+      {
+        id: "nexus/free-small",
+        nexus: {
+          eligible_peer_count: 5,
+          tiers: ["edge"],
+          engines: ["ollama"],
+          trust_levels: ["public"],
+          price_micro_usd_range: { min: 0, max: 0 },
+          score_range: { min: 60, max: 72 },
+        },
+      },
+      {
+        id: "nexus/paid-apex",
+        nexus: {
+          eligible_peer_count: 2,
+          tiers: ["apex"],
+          engines: ["nexus-native"],
+          trust_levels: ["trusted"],
+          price_micro_usd_range: { min: 200, max: 500 },
+          score_range: { min: 82, max: 94 },
+        },
+      },
+    ];
+    assert.deepEqual(
+      filterCatalogByRangeRule(catalog, { max_price_micro_usd: 0 }).map((r) => r.id),
+      ["nexus/free-small"]
+    );
+    assert.deepEqual(
+      filterCatalogByRangeRule(catalog, { min_score_floor: 85, trust_min: "trusted" }).map((r) => r.id),
+      ["nexus/paid-apex"]
+    );
+    assert.throws(() => validateRangeComboRule({ max_price_micro_usd: -5 }));
+    assert.equal(shouldFallbackToNetwork(429), true);
+    assert.equal(shouldFallbackToNetwork(402), true);
+    assert.equal(shouldFallbackToNetwork(400), false);
+  });
+});
+
+describe("NXR-06: tenant-scoped peer moderation & NXR-05 header", () => {
+  it("persists atomically, isolates tenants, caps X-P2P-Exclude-Peers to 64 hashed IDs, and guards admin quarantine", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nxr-mod-"));
+    const fp = path.join(dir, "moderation.json");
+    try {
+      const store = new PeerModerationStore({ filePath: fp });
+      const adminNode = "a".repeat(40);
+      store.block("tenant-a", adminNode);
+      for (let i = 1; i <= 70; i++) store.block("tenant-a", makePubPeer(i));
+      // Tenant B stays completely isolated (CWE-639).
+      assert.equal(store.isBlocked("tenant-b", makePubPeer(1)), false);
+      assert.equal(store.buildExcludePeersHeader("tenant-b"), "");
+      // Header emits ONLY public hashed IDs (never raw 40-hex admin IDs), capped at 64.
+      const hdr = store.buildExcludePeersHeader("tenant-a");
+      const parts = hdr.split(",");
+      assert.equal(parts.length, MAX_EXCLUDE_HEADER_IDS);
+      assert.ok(parts.every((id) => /^peer-[0-9a-f]{24}$/.test(id)));
+      assert.throws(() => store.assertExplicitPeerAllowed("tenant-a", makePubPeer(1)), PeerModerationError);
+      // Persistence round-trip.
+      const reloaded = new PeerModerationStore({ filePath: fp });
+      assert.equal(reloaded.isBlocked("tenant-a", makePubPeer(1)), true);
+      reloaded.unblock("tenant-a", makePubPeer(1));
+      assert.equal(reloaded.isBlocked("tenant-a", makePubPeer(1)), false);
+      // Admin quarantine strictly refuses non-admin callers.
+      assert.throws(() => buildAdminQuarantineRequest({ peerId: adminNode, state: "quarantined", isAdmin: false }), PeerModerationError);
+      const req = buildAdminQuarantineRequest({ peerId: adminNode, state: "quarantined", isAdmin: true });
+      assert.equal(req.path, "/v1/admin/nodes/state");
+      assert.deepEqual(req.body, { peer_id: adminNode, state: "quarantined" });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("NXR-07: loopback HTTP proxy, non-loopback auth refusal & client presets", () => {
+  it("refuses non-loopback bind without apiKey (CWE-306)", () => {
+    assert.throws(() => createNexusRouterServer({ host: "0.0.0.0", gatewayUrl: "http://127.0.0.1:8080" }));
+  });
+
+  it("deduplicates /v1/models, enforces auth, applies peer block & X-P2P-Exclude-Peers, and serves presets", async () => {
+    let seenHeaders = null;
+    let seenBody = null;
+    const mockFetch = async (url, init) => {
+      const u = new URL(url);
+      if (u.pathname === "/v1/models") {
+        return new Response(JSON.stringify({
+          data: [
+            { id: "coder-7b", p2p: { peer_id: makePubPeer(1), tier: "mid", engine: "ollama", price_micro_usd: 0, score: 80 } },
+            { id: "coder-7b", p2p: { peer_id: makePubPeer(2), tier: "mid", engine: "nexus-native", price_micro_usd: 100, score: 88 } },
+          ],
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (u.pathname === "/v1/combos") {
+        return new Response(JSON.stringify({ data: [{ id: "combo:auto", models: 2 }] }), { status: 200 });
+      }
+      if (u.pathname === "/v1/peers/capabilities") {
+        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      }
+      if (u.pathname === "/v1/chat/completions") {
+        seenHeaders = init.headers;
+        seenBody = JSON.parse(init.body);
+        return new Response(JSON.stringify({ id: "cmpl-1", choices: [{ message: { role: "assistant", content: "hi" } }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("{}", { status: 404 });
+    };
+
+    const server = createNexusRouterServer({
+      host: "127.0.0.1",
+      port: 0,
+      apiKey: "router-secret-test-key",
+      gatewayUrl: "http://127.0.0.1:8080",
+      fetchImpl: mockFetch,
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      const req = (p, method = "GET", body = null, token = "router-secret-test-key", extra = {}) =>
+        new Promise((resolve, reject) => {
+          const r = http.request(`${base}${p}`, {
+            method,
+            headers: {
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              ...(body ? { "Content-Type": "application/json" } : {}),
+              ...extra,
+            },
+          }, (res) => {
+            let text = "";
+            res.on("data", (c) => (text += c));
+            res.on("end", () => resolve({ status: res.statusCode, json: JSON.parse(text || "{}") }));
+          });
+          r.on("error", reject);
+          if (body) r.write(JSON.stringify(body));
+          r.end();
+        });
+
+      assert.equal((await req("/health", "GET", null, "")).status, 200);
+      assert.equal((await req("/v1/models", "GET", null, "")).status, 401);
+
+      await req("/v1/peers/block", "POST", { peer_id: makePubPeer(1) });
+      const models = await req("/v1/models");
+      assert.equal(models.status, 200);
+      const coder = models.json.data.find((x) => x.id === "nexus/coder-7b");
+      assert.equal(coder.nexus.peer_count, 2);
+      assert.equal(coder.nexus.blocked_peer_count, 1);
+      assert.equal(coder.nexus.eligible_peer_count, 1);
+
+      const blockedDirect = await req("/v1/chat/completions", "POST", { model: "nexus/auto", messages: [] }, "router-secret-test-key", { "X-P2P-Peer": makePubPeer(1) });
+      assert.equal(blockedDirect.status, 403);
+
+      const chat = await req("/v1/chat/completions", "POST", { model: "nexus/tier/apex", messages: [{ role: "user", content: "hi" }] });
+      assert.equal(chat.status, 200);
+      assert.equal(seenBody.model, "auto");
+      assert.equal(seenHeaders["X-P2P-Cluster"], "apex");
+      assert.equal(seenHeaders["X-P2P-Exclude-Peers"], makePubPeer(1));
+
+      const presets = buildClientPresets(base);
+      for (const name of ["hermes", "openclaw", "opencode", "claudeCode", "cursor", "cline", "nexusDesktop"]) {
+        assert.ok(presets[name], `missing preset ${name}`);
+      }
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});
