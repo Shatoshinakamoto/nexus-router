@@ -14,6 +14,10 @@ import { HIDDEN_TAB_REVEAL_SCRIPT } from "@/shared/utils/hiddenTabReveal";
 import { BasePathNetworkProvider } from "@/shared/components/BasePathNetworkProvider";
 import { PWA_THEME_COLORS } from "@/shared/constants/pwaThemeColors";
 import { EDITIONS_APPEARANCE_VALUE } from "@/shared/constants/appearancePalette";
+import {
+  DEFAULT_NEXUS_VIEW_MODE,
+  NEXUS_VIEW_BOOT_SCRIPT,
+} from "@/shared/constants/nexusViewMode";
 import { THEME_BOOT_SCRIPT } from "@/shared/utils/themeBootScript";
 
 export const viewport: Viewport = {
@@ -81,6 +85,7 @@ export default async function RootLayout({ children }) {
       dir={isRtl ? "rtl" : "ltr"}
       className="ci-theme ci-scrollbars"
       data-ci-appearance={EDITIONS_APPEARANCE_VALUE}
+      data-nexus-view={DEFAULT_NEXUS_VIEW_MODE}
       suppressHydrationWarning
     >
       <head>
@@ -152,6 +157,7 @@ export default async function RootLayout({ children }) {
         {/* Theme + palette before paint (light/dark and Editions/Classic from the persisted
             `theme` store), so the first frame already has the stored look. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: NEXUS_VIEW_BOOT_SCRIPT }} />
       </head>
       {/* No skip link here: its #main-content target exists only in the dashboard shell, which
           renders its own skip link as the first tab stop (F4). */}

@@ -6,6 +6,7 @@
    legacy screens keep winning over kit components, and the kit's `@layer base` (.ci-theme)
    wins over the preflight because of selector specificity. */
 @import "../../packages/ui-kit/src/ci-styles.css";
+@import "./nexus-views.css";
 /* Self-hosted Inter for UI and display text. The browser loads only the subsets it needs. */
 @import "@fontsource/inter/400.css";
 @import "@fontsource/inter/500.css";

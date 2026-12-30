@@ -275,8 +275,104 @@ describe("NXR-07: loopback HTTP proxy, non-loopback auth refusal & client preset
       for (const name of ["hermes", "openclaw", "opencode", "claudeCode", "cursor", "cline", "nexusDesktop"]) {
         assert.ok(presets[name], `missing preset ${name}`);
       }
+
+      // Pin & deprioritize endpoints work cleanly and malformed JSON returns 400.
+      const pinRes = await req("/v1/peers/pin", "POST", { peer_id: makePubPeer(2) });
+      assert.equal(pinRes.status, 200);
+      assert.ok(pinRes.json.moderation.pinned.includes(makePubPeer(2)));
+
+      const deprioRes = await req("/v1/peers/deprioritize", "POST", { peer_id: makePubPeer(3) });
+      assert.equal(deprioRes.status, 200);
+      assert.ok(deprioRes.json.moderation.deprioritized.includes(makePubPeer(3)));
+
+      const badJsonStatus = await new Promise((resolve, reject) => {
+        const r = http.request(`${base}/v1/combos/filter`, {
+          method: "POST",
+          headers: { Authorization: "Bearer router-secret-test-key", "Content-Type": "application/json" },
+        }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode)); });
+        r.on("error", reject);
+        r.write("{not-json");
+        r.end();
+      });
+      assert.equal(badJsonStatus, 400);
+
+      // Range combo filter returns only free-tier-matching rows when max_price_micro_usd = 0.
+      const freeFilter = await req("/v1/combos/filter", "POST", { max_price_micro_usd: 0 });
+      assert.equal(freeFilter.status, 200);
+      assert.ok(freeFilter.json.matches.some((x) => x.id === "nexus/coder-7b"));
+      const paidFilter = await req("/v1/combos/filter", "POST", { min_score_floor: 999 });
+      assert.equal(paidFilter.status, 200);
+      assert.equal(paidFilter.json.count, 0);
+
+      // Built-in standalone Web Dashboard (GET /, /ui, /ui/app.js) with strict CSP & zero innerHTML.
+      const rawGet = (p) =>
+        new Promise((resolve, reject) => {
+          http.get(`${base}${p}`, (res) => {
+            let text = "";
+            res.on("data", (c) => (text += c));
+            res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text }));
+          }).on("error", reject);
+        });
+      for (const p of ["/", "/ui", "/ui/app.js"]) {
+        const page = await rawGet(p);
+        assert.equal(page.status, 200, `${p} must return 200`);
+        assert.match(page.headers["content-security-policy"] || "", /default-src 'self'/);
+        assert.equal(page.headers["x-content-type-options"], "nosniff");
+        assert.ok(!/\.innerHTML\s*=/.test(page.text), `${p} must never assign innerHTML`);
+        assert.ok(!/dangerouslySetInnerHTML/.test(page.text), `${p} must never use dangerouslySetInnerHTML`);
+      }
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
+  });
+});
+
+describe("NXR-08: OmniRoute + 9Router + NEXUS visual dashboard parity", () => {
+  it("keeps all 57 OmniRoute pages plus 4 NEXUS/9Router pages (61 total) with safe rendering", () => {
+    const dashRoot = path.join(REPO_ROOT, "src/app/(dashboard)/dashboard");
+    const dirs = fs.readdirSync(dashRoot, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+    assert.ok(dirs.length >= 61, `expected >= 61 dashboard dirs, found ${dirs.length}`);
+    for (const reqDir of ["nexus-models", "network-peers", "network-wallet", "pxpipe", "playground", "combos", "providers", "logs", "system", "compression"]) {
+      assert.ok(dirs.includes(reqDir), `missing dashboard route ${reqDir}`);
+    }
+    const checkSafeFiles = [
+      "src/app/(dashboard)/dashboard/nexus-models/page.tsx",
+      "src/app/(dashboard)/dashboard/network-peers/page.tsx",
+      "src/app/(dashboard)/dashboard/network-wallet/page.tsx",
+      "src/app/(dashboard)/dashboard/pxpipe/page.tsx",
+      "src/shared/components/NexusP2pAuthModal.tsx",
+    ];
+    for (const rel of checkSafeFiles) {
+      const src = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
+      assert.ok(!src.includes("dangerouslySetInnerHTML"), `${rel} must not use dangerouslySetInnerHTML`);
+      assert.ok(!/\.innerHTML\s*=/.test(src), `${rel} must not assign innerHTML`);
+    }
+    const authModal = fs.readFileSync(path.join(REPO_ROOT, "src/shared/components/NexusP2pAuthModal.tsx"), "utf8");
+    assert.ok(authModal.includes("popup.opener = null"), "NexusP2pAuthModal must clear popup.opener (CWE-1022)");
+    const keyRoute = fs.readFileSync(path.join(REPO_ROOT, "src/app/api/network-wallet/key/route.ts"), "utf8");
+    assert.ok(keyRoute.includes("isLoopbackRequest"), "wallet key route must restrict access to loopback");
+    const sections = fs.readFileSync(path.join(REPO_ROOT, "src/shared/constants/sidebarVisibility/sections.ts"), "utf8");
+    for (const id of ["nexus-p2p", "nexus-models", "network-peers", "network-wallet", "pxpipe"]) {
+      assert.ok(sections.includes(`"${id}"`), `sidebar sections missing ${id}`);
+    }
+
+    // 3-way view mode switcher (Hybrid default / OmniRoute / 9Router) + Dual Theme toggle
+    const viewConst = fs.readFileSync(path.join(REPO_ROOT, "src/shared/constants/nexusViewMode.ts"), "utf8");
+    assert.ok(viewConst.includes('DEFAULT_NEXUS_VIEW_MODE: NexusViewMode = "hybrid"'));
+    for (const mode of ['"hybrid"', '"omniroute"', '"9router"']) {
+      assert.ok(viewConst.includes(mode), `nexusViewMode missing ${mode}`);
+    }
+    const viewCss = fs.readFileSync(path.join(REPO_ROOT, "src/app/nexus-views.css"), "utf8");
+    assert.ok(viewCss.includes("#e56a4a"), "9Router view CSS must carry terracotta #e56a4a");
+    assert.ok(viewCss.includes("#fdfaf6"), "9Router light view CSS must carry cream #fdfaf6");
+    assert.ok(viewCss.includes("#1a1a1a"), "9Router dark view CSS must carry charcoal #1a1a1a");
+    const globalsCss = fs.readFileSync(path.join(REPO_ROOT, "src/app/globals.css"), "utf8");
+    assert.ok(globalsCss.includes('@import "./nexus-views.css";'));
+    const header = fs.readFileSync(path.join(REPO_ROOT, "src/shared/components/Header.tsx"), "utf8");
+    assert.ok(header.includes("NexusViewModeSwitch") && header.includes("ThemeToggle"));
+    const shell = fs.readFileSync(path.join(REPO_ROOT, "src/shared/components/layouts/DashboardShell.tsx"), "utf8");
+    assert.ok(shell.includes("NexusRestoredBar"));
+    const standaloneUi = fs.readFileSync(path.join(REPO_ROOT, "open-sse/nexus/nexusDashboardUi.js"), "utf8");
+    assert.ok(standaloneUi.includes('id="viewSwitch"') && standaloneUi.includes('id="themeSwitch"') && standaloneUi.includes("#e56a4a"));
   });
 });

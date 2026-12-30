@@ -41,6 +41,7 @@ function subscribePageHeader(onChange: () => void) {
 const getPageHasHeader = () => document.querySelector(PAGE_HEADER_SELECTOR) !== null;
 const getPageHasHeaderServer = () => false;
 import ThemeToggle from "./ThemeToggle";
+import NexusViewModeSwitch from "./NexusViewModeSwitch";
 import TokenHealthBadge from "./TokenHealthBadge";
 import DegradationBadge from "./DegradationBadge";
 import LanguageSelector from "./LanguageSelector";
@@ -320,6 +321,7 @@ export default function Header({ onOpenCommandPalette }: HeaderProps) {
           </Button>
         )}
         <LanguageSelector />
+        <NexusViewModeSwitch />
         <ThemeToggle />
         {!isE2EMode && <DegradationBadge />}
         {!isE2EMode && <TokenHealthBadge />}

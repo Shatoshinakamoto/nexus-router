@@ -810,6 +810,45 @@ const CONFIGURATION_ITEMS: readonly SidebarItemDefinition[] = [
   },
 ];
 
+const NEXUS_P2P_ITEMS: readonly SidebarItemDefinition[] = [
+  {
+    id: "nexus-models",
+    href: "/dashboard/nexus-models",
+    i18nKey: "nexusModels",
+    labelFallback: "NEXUS Models & Combos",
+    subtitleKey: "nexusModelsSubtitle",
+    subtitleFallback: "Deduplicated peers, tiers & range combos",
+    icon: "hub",
+  },
+  {
+    id: "network-peers",
+    href: "/dashboard/network-peers",
+    i18nKey: "networkPeers",
+    labelFallback: "Network Peers",
+    subtitleKey: "networkPeersSubtitle",
+    subtitleFallback: "Inspect, block, pin & exclude peers",
+    icon: "groups",
+  },
+  {
+    id: "network-wallet",
+    href: "/dashboard/network-wallet",
+    i18nKey: "networkWallet",
+    labelFallback: "Network Wallet",
+    subtitleKey: "networkWalletSubtitle",
+    subtitleFallback: "Optional paid caps (free default)",
+    icon: "account_balance_wallet",
+  },
+  {
+    id: "pxpipe",
+    href: "/dashboard/pxpipe",
+    i18nKey: "pxpipe",
+    labelFallback: "PXPIPE (Optional)",
+    subtitleKey: "pxpipeSubtitle",
+    subtitleFallback: "9Router image compression companion",
+    icon: "image_search",
+  },
+];
+
 const HELP_ITEMS: readonly SidebarItemDefinition[] = [
   {
     id: "docs",
@@ -893,6 +932,12 @@ export const SIDEBAR_SECTIONS: readonly SidebarSectionDefinition[] = [
     titleKey: "otherFeaturesSection",
     titleFallback: "Other Features",
     children: [GAMIFICATION_GROUP, ...OTHER_FEATURES_ITEMS, BATCH_GROUP],
+  },
+  {
+    id: "nexus-p2p",
+    titleKey: "nexusP2pSection",
+    titleFallback: "NEXUS P2P",
+    children: NEXUS_P2P_ITEMS,
   },
   {
     id: "configuration",

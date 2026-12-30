@@ -1,0 +1,78 @@
+/* NEXUS Router 3-way view & appearance modes.
+ * Kept separate from src/app/globals.css so OmniRoute's :root / .dark kit-bridge blocks stay untouched.
+ *
+ *   - html[data-nexus-view="hybrid"]    (default): OmniRoute tokens + restored 9Router quick bar.
+ *   - html[data-nexus-view="omniroute"]: Pure OmniRoute look; hides the restored bar.
+ *   - html[data-nexus-view="9router"]  : 9Router (0.6.3) warm terracotta (#e56a4a) & cream/charcoal tokens
+ *                                        with generous rounded surfaces and frosted sidebar.
+ */
+
+html[data-nexus-view="omniroute"] .nexus-restored-bar {
+  display: none;
+}
+
+/* ── 9Router Light View (#FDFAF6 warm paper + #e56a4a terracotta accent) ─────────── */
+html[data-nexus-view="9router"] {
+  --color-primary: #e56a4a;
+  --color-primary-hover: #c24a2f;
+  --color-primary-ink: #a64027;
+  --color-accent: #e56a4a;
+  --color-accent-light: rgba(229, 106, 74, 0.14);
+  --color-accent-foreground: #ffffff;
+  --color-bg: #fdfaf6;
+  --color-bg-primary: #fdfaf6;
+  --color-bg-alt: #f7f3ee;
+  --color-bg-subtle: #f7f3ee;
+  --color-surface: #ffffff;
+  --color-surface-secondary: rgba(15, 23, 42, 0.045);
+  --color-card: #ffffff;
+  --color-sidebar: rgba(244, 241, 236, 0.9);
+  --color-border: rgba(15, 23, 42, 0.1);
+  --color-border-strong: rgba(15, 23, 42, 0.18);
+  --color-text-main: #0a0a0a;
+  --color-text-primary: #0a0a0a;
+  --color-text-muted: #6b7280;
+  --radius: 14px;
+  --radius-control: 12px;
+}
+
+/* ── 9Router Dark View (#1a1a1a warm charcoal + #e56a4a terracotta accent) ─────── */
+html.dark[data-nexus-view="9router"],
+html[data-theme="dark"][data-nexus-view="9router"] {
+  --color-primary: #e56a4a;
+  --color-primary-hover: #ea7855;
+  --color-primary-ink: #ea7855;
+  --color-accent: #e56a4a;
+  --color-accent-light: rgba(229, 106, 74, 0.2);
+  --color-accent-foreground: #ffffff;
+  --color-bg: #1a1a1a;
+  --color-bg-primary: #1a1a1a;
+  --color-bg-alt: #1f1f1e;
+  --color-bg-subtle: #1f1f1e;
+  --color-surface: #262626;
+  --color-surface-secondary: rgba(255, 255, 255, 0.07);
+  --color-card: #262626;
+  --color-sidebar: rgba(30, 30, 30, 0.9);
+  --color-border: rgba(255, 255, 255, 0.1);
+  --color-border-strong: rgba(255, 255, 255, 0.18);
+  --color-text-main: #ededed;
+  --color-text-primary: #ededed;
+  --color-text-muted: #9ca3af;
+}
+
+html[data-nexus-view="9router"] .nexus-restored-bar {
+  background: var(--color-sidebar);
+  backdrop-filter: blur(12px);
+}
+
+html[data-nexus-view="9router"] .nexus-restored-pill-active {
+  background: #e56a4a;
+  border-color: #c24a2f;
+  color: #ffffff;
+}
+
+html[data-nexus-view="hybrid"] .nexus-restored-pill-active {
+  background: var(--color-accent-light);
+  border-color: var(--color-primary);
+  color: var(--color-text-main);
+}

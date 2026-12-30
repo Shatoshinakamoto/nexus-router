@@ -30,5 +30,7 @@ jobs:
           node bin/nexus-router.mjs version
           node bin/nexus-router.mjs doctor
           node bin/nexus-router.mjs presets > /dev/null
-      - name: Verify npm package metadata
-        run: node -e "const p=require('./package.json'); if(p.name!=='nexus-router'||!p.bin['nexus-router']) process.exit(1); console.log('pkg ok:', p.name, p.version)"
+      - name: Verify npm package metadata and tarball contents
+        run: |
+          node -e "const p=require('./package.json'); if(p.name!=='nexus-router'||!p.bin['nexus-router']) process.exit(1); console.log('pkg ok:', p.name, p.version)"
+          npm pack --dry-run --json | node -e "let s='';process.stdin.on('data',c=>s+=c);process.stdin.on('end',()=>{const d=JSON.parse(s)[0];const files=new Set(d.files.map(f=>f.path));for(const req of ['bin/nexus-router.mjs','open-sse/nexus/nexusDashboardUi.js','open-sse/nexus/nexusHttpProxy.js']){if(!files.has(req)){console.error('Missing from tarball:',req);process.exit(1)}}console.log('tarball ok:',d.entryCount,'files');})"

@@ -14,8 +14,10 @@ import crypto from "node:crypto";
 import http from "node:http";
 import { deduplicateNexusCatalog, resolveGeneralizedRoute, stripNexusPrefix } from "./nexusCatalogDedup.js";
 import { buildClientPresets } from "./nexusClientPresets.js";
+import { DASHBOARD_CSP, DASHBOARD_HTML, DASHBOARD_JS } from "./nexusDashboardUi.js";
 import { resolveNexusP2pBaseUrl, resolveNexusP2pRequest, NexusP2pSelectorError } from "./nexusP2p.js";
 import { PeerModerationError, PeerModerationStore } from "./nexusPeerModeration.js";
+import { filterCatalogByRangeRule } from "./nexusRangeCombo.js";
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const DEFAULT_HOST = "127.0.0.1";
@@ -115,6 +117,26 @@ export function createNexusRouterServer(opts) {
       const p = url.pathname;
       const m = (req.method || "GET").toUpperCase();
 
+      if (m === "GET" && (p === "/" || p === "/ui")) {
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy": DASHBOARD_CSP,
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.end(DASHBOARD_HTML);
+        return;
+      }
+
+      if (m === "GET" && p === "/ui/app.js") {
+        res.writeHead(200, {
+          "Content-Type": "application/javascript; charset=utf-8",
+          "Content-Security-Policy": DASHBOARD_CSP,
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.end(DASHBOARD_JS);
+        return;
+      }
+
       if (m === "GET" && p === "/health") {
         return sendJson(res, 200, { status: "ok", service: "nexus-router", gateway: gatewayBase });
       }
@@ -140,17 +162,54 @@ export function createNexusRouterServer(opts) {
         });
       }
 
-      if (m === "POST" && (p === "/v1/peers/block" || p === "/v1/peers/unblock")) {
+      if (
+        m === "POST" &&
+        (p === "/v1/peers/block" ||
+          p === "/v1/peers/unblock" ||
+          p === "/v1/peers/pin" ||
+          p === "/v1/peers/deprioritize")
+      ) {
         const raw = await readBody(req);
-        const body = JSON.parse(raw.toString("utf8") || "{}");
-        const next = p.endsWith("/block")
-          ? moderation.block(tenant, body.peer_id)
-          : moderation.unblock(tenant, body.peer_id);
+        let body;
+        try {
+          body = JSON.parse(raw.toString("utf8") || "{}");
+        } catch {
+          return sendJson(res, 400, { error: { message: "invalid JSON body", code: "bad_request" } });
+        }
+        const action = p.slice("/v1/peers/".length);
+        const next = moderation[action](tenant, body.peer_id);
         return sendJson(res, 200, {
           ok: true,
           moderation: next,
           exclude_header: moderation.buildExcludePeersHeader(tenant),
         });
+      }
+
+      if (m === "POST" && p === "/v1/combos/filter") {
+        const raw = await readBody(req);
+        let rule;
+        try {
+          rule = JSON.parse(raw.toString("utf8") || "{}");
+        } catch {
+          return sendJson(res, 400, { error: { message: "invalid JSON body", code: "bad_request" } });
+        }
+        const [modelsPayload, combosPayload, peersPayload] = await Promise.all([
+          fetchJsonOptional("/v1/models"),
+          fetchJsonOptional("/v1/combos"),
+          fetchJsonOptional("/v1/peers/capabilities"),
+        ]);
+        const catalog = deduplicateNexusCatalog(modelsPayload || { data: [] }, {
+          combosPayload,
+          peersPayload,
+          blockedPeerIds: moderation.blockedSet(tenant),
+        });
+        let matches;
+        try {
+          matches = filterCatalogByRangeRule(catalog, rule);
+        } catch (ruleErr) {
+          return sendJson(res, 400, { error: { message: ruleErr.message, code: "bad_request" } });
+        }
+        return sendJson(res, 200, { ok: true, count: matches.length, matches });
       }
 
       if (m === "GET" && (p === "/v1/models" || p.startsWith("/v1/models/"))) {

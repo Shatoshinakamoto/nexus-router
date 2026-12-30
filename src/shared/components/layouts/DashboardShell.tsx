@@ -4,6 +4,7 @@ import { Suspense, useEffect, useInsertionEffect, useState } from "react";
 import { Sidebar as KitSidebar, SidebarInset, SidebarProvider } from "@omniroute/ui-kit/sidebar";
 import Sidebar, { useSidebarSide } from "../Sidebar";
 import Header from "../Header";
+import NexusRestoredBar from "../NexusRestoredBar";
 import NotificationToast from "../NotificationToast";
 import Breadcrumbs from "../Breadcrumbs";
 import MaintenanceBanner from "../MaintenanceBanner";
@@ -106,6 +107,7 @@ export default function DashboardShell({
         {/* Inside the SidebarProvider: the Header's SidebarTrigger is the shell's single sidebar
             toggle (collapse on desktop, opens the Sheet on mobile). */}
         <Header onOpenCommandPalette={() => setCommandPaletteOpen(true)} />
+        <NexusRestoredBar />
         {!isE2EMode && <MaintenanceBanner />}
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-10">
           {/* Fluid up to a 4K cap (3840px), centred beyond it. */}

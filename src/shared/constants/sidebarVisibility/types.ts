@@ -100,6 +100,11 @@ export const HIDEABLE_SIDEBAR_ITEM_IDS = [
   // Other Features > Batch
   "batch",
   "batch-files",
+  // NEXUS P2P (decentralized routing, moderation, wallet, optional PXPIPE)
+  "nexus-models",
+  "network-peers",
+  "network-wallet",
+  "pxpipe",
   // Configuration
   "settings-general",
   "settings-appearance",
@@ -136,6 +141,7 @@ export type SidebarSectionId =
   | "devtools"
   | "agentic-features"
   | "other-features"
+  | "nexus-p2p"
   | "configuration"
   | "help";
 

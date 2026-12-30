@@ -6,6 +6,11 @@ import { RadioGroup, RadioGroupItem } from "@omniroute/ui-kit/radio-group";
 import { Button, Card, FileTrigger, Input, Toggle } from "@/shared/components";
 import Icon from "@/shared/components/Icon";
 import { useTheme } from "@/shared/hooks/useTheme";
+import { useNexusViewMode } from "@/shared/hooks/useNexusViewMode";
+import {
+  NEXUS_VIEW_MODE_META,
+  normalizeNexusViewMode,
+} from "@/shared/constants/nexusViewMode";
 import { useIsElectron } from "@/shared/hooks/useElectron";
 import {
   COMBO_CONFIG_MODE_SETTING_KEY,
@@ -22,6 +27,7 @@ import SavedNumberInput from "./SavedNumberInput";
 
 export default function AppearanceTab() {
   const { theme, setTheme, isDark, palette, setPalette } = useTheme();
+  const { viewMode, setViewMode } = useNexusViewMode();
   const t = useTranslations("settings");
 
   const isElectron = useIsElectron();
@@ -220,6 +226,47 @@ export default function AppearanceTab() {
                   </span>
                 }
                 description={paletteOptions[option].description}
+              />
+            ))}
+          </RadioGroup>
+        </div>
+
+        <div className="pt-4 border-t border-border">
+          <div className="mb-3">
+            <p className="font-medium">Layout &amp; View Style (OmniRoute / 9Router / Hybrid)</p>
+            <p className="text-sm text-text-muted">
+              Switch between Universal Hybrid (OmniRoute base with restored 9Router views), pure
+              OmniRoute, or warm terracotta 9Router view.
+            </p>
+          </div>
+          <RadioGroup
+            aria-label="Dashboard view style"
+            columns={3}
+            minItemWidth="10rem"
+            value={viewMode}
+            onValueChange={(next) => setViewMode(normalizeNexusViewMode(next))}
+          >
+            {NEXUS_VIEW_MODE_META.map((option) => (
+              <RadioGroupItem
+                key={option.id}
+                card
+                value={option.id}
+                label={
+                  <span className="flex items-center gap-2">
+                    <Icon
+                      name={
+                        option.id === "hybrid"
+                          ? "layers"
+                          : option.id === "9router"
+                            ? "hub"
+                            : "dashboard"
+                      }
+                      size={18}
+                    />
+                    {option.label}
+                  </span>
+                }
+                description={option.description}
               />
             ))}
           </RadioGroup>
