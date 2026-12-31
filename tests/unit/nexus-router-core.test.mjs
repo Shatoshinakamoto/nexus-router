@@ -46,6 +46,7 @@ import {
   validateCrossFamilyReview,
   parseRunBudgetHeader,
 } from "../../open-sse/nexus/nexusReviewPresets.js";
+import { computeMobiusImpedance, parseLoopPoolHeader } from "../../open-sse/nexus/nexusLoopPool.js";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const makePubPeer = (n) => `peer-${n.toString(16).padStart(24, "0")}`;
@@ -500,5 +501,18 @@ describe("NXR-11: Cross-model hostile review presets, budget header & SmolSwarm 
     assert.equal(parseRunBudgetHeader("999").ok, false);
     assert.equal(parseRunBudgetHeader("abc").ok, false);
     assert.equal(parseRunBudgetHeader("").micro_usd, null);
+  });
+});
+
+describe("NXR-12: Dory 2.0 loop-count k-pool isolation & Möbius impedance", () => {
+  it("isolates loop k in 1..4 and maps normalized fetch/compute ratio onto unit disk", () => {
+    assert.equal(parseLoopPoolHeader("2").pool_tag, "loop-k-2");
+    assert.equal(parseLoopPoolHeader("5").ok, false);
+    assert.equal(parseLoopPoolHeader("").pool_tag, null);
+    const matched = computeMobiusImpedance(10, 10);
+    assert.equal(matched.abs_gamma, 0);
+    assert.equal(matched.status, "matched");
+    const stalled = computeMobiusImpedance(100, 5);
+    assert.equal(stalled.status, "stalled_mismatch");
   });
 });

@@ -355,3 +355,10 @@ All brand names, logos, and trademarks are the property of their respective owne
 these assets nominatively to identify provider integrations. There is no affiliation, sponsorship,
 or endorsement by the respective owners. Copyright provenance and source license claims do not
 provide trademark clearance; users should follow each owner's official brand guidelines.
+
+## 2026-12-31 Design Inspirations & References (no code copied)
+
+See [`Nexus-Mono-Repo/CREDITS.md`](https://github.com/Shatoshinakamoto/Nexus-Mono-Repo/blob/main/CREDITS.md) for the full 32-video & repository attribution table. Specific concepts reflected in `open-sse/nexus/*`:
+- `NXR-10` — `anomalyco/blood` (MIT) & `rysana-os/ftlc` (MIT + runtime exception; FTLC trademark respected).
+- `NXR-11` — `huggingface/smol-swarm` (Apache-2.0) & cross-family hostile-judge review workflows.
+- `NXR-12` — NVIDIA `Dory 2.0` (`arXiv:2610.12582`, homogeneous `k`-pool isolation) & Smith Chart Möbius `Γ = (z - 1) / (z + 1)` normalization (Philip Smith / Mizuhashi / Volpert).

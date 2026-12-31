@@ -21,6 +21,7 @@ import { filterCatalogByRangeRule } from "./nexusRangeCombo.js";
 import { OffHoursBurstMonitor, verifyPackManifestSignature } from "./nexusSecurityGuard.js";
 import { computeEvalCacheKey, listToolLoopPresets } from "./nexusToolLoopPreset.js";
 import { listReviewComboPresets, listSmolSwarmRoles, parseRunBudgetHeader } from "./nexusReviewPresets.js";
+import { parseLoopPoolHeader } from "./nexusLoopPool.js";
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const DEFAULT_HOST = "127.0.0.1";
@@ -185,11 +186,17 @@ export function createNexusRouterServer(opts) {
         if (!budget.ok) {
           return sendJson(res, 400, { ok: false, error: budget.error });
         }
+        const pool = parseLoopPoolHeader(req.headers["x-nexus-loop-k"]);
+        if (!pool.ok) {
+          return sendJson(res, 400, { ok: false, error: pool.error });
+        }
         return sendJson(res, 200, {
           ok: true,
           presets: listReviewComboPresets(),
           swarm_roles: listSmolSwarmRoles(),
           run_budget_micro_usd: budget.micro_usd,
+          loop_pool: pool.pool_tag,
+          ephemeral_unload: req.headers["x-nexus-ephemeral-unload"] === "1",
         });
       }
 
