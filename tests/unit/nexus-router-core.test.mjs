@@ -638,3 +638,81 @@ describe("NXR-15: Black-Hole Whitepaper v3 planning HTTP routes", () => {
     }
   });
 });
+
+describe("NXR-19: Whitepaper v5/v6 self-cost & fair-economics HTTP routes", () => {
+  it("enforces auth, 16 KiB cap, stock/flow self-cost + MTTDL, corridor/HHI/trajectory, and 400 on bad input", async () => {
+    const server = createNexusRouterServer({
+      host: "127.0.0.1",
+      port: 0,
+      apiKey: "nxr19-secret-key",
+      gatewayUrl: "http://127.0.0.1:19999",
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    const postRaw = (p, rawBody, token = "nxr19-secret-key") =>
+      new Promise((resolve, reject) => {
+        const headers = { "Content-Type": "application/json" };
+        if (token) headers.Authorization = `Bearer ${token}`;
+        headers["Content-Length"] = Buffer.byteLength(rawBody);
+        const r = http.request(`http://127.0.0.1:${port}${p}`, { method: "POST", headers }, (res) => {
+          let text = "";
+          res.on("data", (c) => (text += c));
+          res.on("end", () => resolve({ status: res.statusCode, json: JSON.parse(text || "{}") }));
+        });
+        r.on("error", reject);
+        r.end(rawBody);
+      });
+    const post = (p, body, token = "nxr19-secret-key") => postRaw(p, JSON.stringify(body), token);
+
+    try {
+      assert.equal((await post("/v1/nexus/self-cost", { modelSizeGB: 510, peerCount: 1000 }, "")).status, 401);
+      assert.equal((await post("/v1/nexus/fair-economics", { shares: [1, 1, 1, 1] }, "")).status, 401);
+
+      const sc = await post("/v1/nexus/self-cost", {
+        modelSizeGB: 510,
+        peerCount: 1000,
+        horizonDays: 30,
+        mttdl: { mttfDays: 365, mttrDays: 1, dataShards: 8, parityShards: 4, stripeCount: 1000 },
+      });
+      assert.equal(sc.status, 200);
+      assert.equal(sc.json.ok, true);
+      assert.equal(sc.json.self_cost.isNetStorageWin, true);
+      assert.ok(sc.json.self_cost.cumulativeNetGB > sc.json.self_cost.stockGB);
+      assert.equal(sc.json.mttdl.pass1Year, true);
+
+      const fe = await post("/v1/nexus/fair-economics", {
+        unit_cost: {
+          capexUSD: 2000,
+          totalWatts: 400,
+          electricityUSDPerKWh: 0.15,
+          tokensPerSec: 120,
+        },
+        corridor: {
+          priceUSDPer1M: 0.45,
+          protocolTakeRate: 0.05,
+          overageMultiplier: 1.0,
+          alwaysFreeCoreAvailable: true,
+        },
+        trajectory: { initialUsers: 1000, priceFairRatio: 1.0 },
+        shares: [25, 25, 25, 25],
+      });
+      assert.equal(fe.status, 200);
+      assert.equal(fe.json.ok, true);
+      assert.equal(typeof fe.json.unit_cost.unitCostUSDPer1M, "number");
+      assert.equal(fe.json.concentration.status, "critical_concentration");
+      assert.equal(fe.json.trajectory.status, "healthy_growth");
+      assert.equal(typeof fe.json.corridor.inViableCorridor, "boolean");
+
+      assert.equal((await post("/v1/nexus/self-cost", { modelSizeGB: 0, peerCount: 10 })).status, 400);
+      assert.equal((await post("/v1/nexus/fair-economics", {})).status, 400);
+      assert.equal((await post("/v1/nexus/fair-economics", { shares: [] })).status, 400);
+      assert.equal((await post("/v1/nexus/fair-economics", { corridor: "bad" })).status, 400);
+
+      const oversize = JSON.stringify({ modelSizeGB: 510, peerCount: 1000, pad: "x".repeat(17 * 1024) });
+      assert.equal((await postRaw("/v1/nexus/self-cost", oversize)).status, 413);
+      assert.equal((await postRaw("/v1/nexus/fair-economics", oversize)).status, 413);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});

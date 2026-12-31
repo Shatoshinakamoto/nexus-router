@@ -24,6 +24,13 @@ import { listReviewComboPresets, listSmolSwarmRoles, parseRunBudgetHeader } from
 import { parseLoopPoolHeader } from "./nexusLoopPool.js";
 import { classifyNetworkTier, checkQueueStability, pickPowerOfTwo } from "./nexusLoadBalancer.js";
 import { estimateErasureStorage, evaluateRoofline } from "./nexusStorageRouter.js";
+import { evaluateNetBlackHoleGain, estimateMTTDL } from "./nexusSelfCost.js";
+import {
+  computeUnitCostPer1M,
+  checkEconomicCorridor,
+  simulateEcosystemTrajectory,
+  computeConcentrationHHI,
+} from "./nexusFairEconomics.js";
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_PLAN_BODY_BYTES = 16 * 1024;
@@ -263,6 +270,84 @@ export function createNexusRouterServer(opts) {
           }
           if (Object.hasOwn(body, "peers")) {
             out.selected_peer = pickPowerOfTwo(body.peers);
+          }
+          return sendJson(res, 200, out);
+        } catch (err) {
+          if (err instanceof RangeError || err instanceof TypeError) {
+            return sendJson(res, 400, { error: { message: err.message, code: "bad_request" } });
+          }
+          throw err;
+        }
+      }
+
+      if (m === "POST" && p === "/v1/nexus/self-cost") {
+        const parsed = await readJsonObject(req, MAX_PLAN_BODY_BYTES);
+        if (!parsed.ok) {
+          return sendJson(res, 400, { error: { message: parsed.error, code: "bad_request" } });
+        }
+        const { body } = parsed;
+        try {
+          const selfCost = evaluateNetBlackHoleGain(body);
+          const out = { ok: true, self_cost: selfCost };
+          if (Object.hasOwn(body, "mttdl")) {
+            out.mttdl = estimateMTTDL(body.mttdl);
+          }
+          return sendJson(res, 200, out);
+        } catch (err) {
+          if (err instanceof RangeError || err instanceof TypeError) {
+            return sendJson(res, 400, { error: { message: err.message, code: "bad_request" } });
+          }
+          throw err;
+        }
+      }
+
+      if (m === "POST" && p === "/v1/nexus/fair-economics") {
+        const parsed = await readJsonObject(req, MAX_PLAN_BODY_BYTES);
+        if (!parsed.ok) {
+          return sendJson(res, 400, { error: { message: parsed.error, code: "bad_request" } });
+        }
+        const { body } = parsed;
+        try {
+          const out = { ok: true };
+          let computed = false;
+          let unitCostUSDPer1M = body.unitCostUSDPer1M;
+          if (Object.hasOwn(body, "unit_cost")) {
+            out.unit_cost = computeUnitCostPer1M(body.unit_cost);
+            unitCostUSDPer1M = out.unit_cost.unitCostUSDPer1M;
+            computed = true;
+          }
+          if (Object.hasOwn(body, "corridor")) {
+            const cInput =
+              body.corridor && typeof body.corridor === "object" && !Array.isArray(body.corridor)
+                ? { ...body.corridor }
+                : body.corridor;
+            if (
+              cInput &&
+              typeof cInput === "object" &&
+              !Array.isArray(cInput) &&
+              !Object.hasOwn(cInput, "unitCostUSDPer1M") &&
+              unitCostUSDPer1M !== undefined
+            ) {
+              cInput.unitCostUSDPer1M = unitCostUSDPer1M;
+            }
+            out.corridor = checkEconomicCorridor(cInput);
+            computed = true;
+          }
+          if (Object.hasOwn(body, "trajectory")) {
+            out.trajectory = simulateEcosystemTrajectory(body.trajectory);
+            computed = true;
+          }
+          if (Object.hasOwn(body, "shares")) {
+            out.concentration = computeConcentrationHHI(body.shares);
+            computed = true;
+          }
+          if (!computed) {
+            return sendJson(res, 400, {
+              error: {
+                message: "provide at least one of unit_cost, corridor, trajectory, or shares",
+                code: "bad_request",
+              },
+            });
           }
           return sendJson(res, 200, out);
         } catch (err) {
