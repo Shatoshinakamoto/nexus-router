@@ -38,7 +38,7 @@ export function classifyNetworkTier({ downMbps, upMbps }) {
   } else if (downMbps >= 500 && upMbps >= 500) {
     tier = "fiber_symmetric";
     safeRatio = FIBER_SAFE_UPLINK_RATIO;
-    allowMonolithicMirror = true;
+    allowMonolithicMirror = false;
   } else {
     tier = "consumer_asymmetric";
     safeRatio = CONSUMER_SAFE_UPLINK_RATIO;

@@ -19,12 +19,20 @@ test("classifyNetworkTier separates 300/30 consumer, 1G fiber, and 10G datacente
   const gigFiber = classifyNetworkTier({ downMbps: 1000, upMbps: 1000 });
   assert.equal(gigFiber.tier, "fiber_symmetric");
   assert.ok(gigFiber.maxSafeUplinkMbps <= 500);
-  assert.equal(gigFiber.allowMonolithicMirror, true);
+  assert.equal(gigFiber.allowMonolithicMirror, false);
+
+  const fiberEdge = classifyNetworkTier({ downMbps: 500, upMbps: 500 });
+  assert.equal(fiberEdge.tier, "fiber_symmetric");
+  assert.equal(fiberEdge.allowMonolithicMirror, false);
 
   const asymmetricGig = classifyNetworkTier({ downMbps: 1000, upMbps: 40 });
   assert.equal(asymmetricGig.tier, "consumer_asymmetric");
   assert.equal(asymmetricGig.maxSafeUplinkMbps, 20);
   assert.equal(asymmetricGig.allowMonolithicMirror, false);
+
+  const dcEdge = classifyNetworkTier({ downMbps: 5000, upMbps: 5000 });
+  assert.equal(dcEdge.tier, "datacenter");
+  assert.equal(dcEdge.allowMonolithicMirror, true);
 
   const dc = classifyNetworkTier({ downMbps: 10000, upMbps: 10000 });
   assert.equal(dc.tier, "datacenter");
