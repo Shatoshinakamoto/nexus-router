@@ -7,6 +7,7 @@ import {
   estimateTransferSeconds,
   evaluateRansCostGate,
   pickPowerOfTwo,
+  recommendOllamaWindowsMmap,
   shouldShipKvCache,
   updateEwmaLatency,
 } from "../../open-sse/nexus/index.js";
@@ -211,4 +212,21 @@ test("NXR-20: M/G/1 Pollaczek-Khinchine, KV migration break-even & rANS cost gat
   assert.throws(() => checkMG1QueueWait({ rho: -0.1, meanServiceTimeSec: 1 }), RangeError);
   assert.throws(() => shouldShipKvCache({ kvBytesPerToken: 100, prefillTokPerSec: 0, linkGbps: 1 }), RangeError);
   assert.throws(() => evaluateRansCostGate({ storageBandwidthMBs: 100, decompressMBs: 400, ratio: 1 }), RangeError);
+});
+
+test("NXR-21: Video 33 FerrousLLM spill-mode penalties, OS RAM floor & Ollama Windows use_mmap hint", () => {
+  const peers = [
+    { peer_id: "low-ram", inFlight: 0, ewmaMs: 10, minFreeOsRamMiB: 512 },
+    { peer_id: "paged", inFlight: 0, ewmaMs: 10, minFreeOsRamMiB: 4096, moeSpillMode: "os_paged_spill" },
+    { peer_id: "clean", inFlight: 0, ewmaMs: 100, minFreeOsRamMiB: 5300, moeSpillMode: "none" },
+  ];
+  assert.equal(pickPowerOfTwo(peers, () => 0).peer_id, "clean");
+
+  const winHint = recommendOllamaWindowsMmap({ os: "win32", gpuVendor: "NVIDIA", modelSizeGB: 25, vramGB: 4 });
+  assert.equal(winHint.use_mmap, true);
+  assert.equal(winHint.bypass_page_cache_recommended, true);
+  const fitHint = recommendOllamaWindowsMmap({ os: "win32", gpuVendor: "NVIDIA", modelSizeGB: 3, vramGB: 4 });
+  assert.equal(fitHint.use_mmap, null);
+  assert.equal(fitHint.bypass_page_cache_recommended, false);
+  assert.throws(() => recommendOllamaWindowsMmap({ os: "win32", gpuVendor: "NVIDIA", modelSizeGB: 0, vramGB: 4 }), RangeError);
 });

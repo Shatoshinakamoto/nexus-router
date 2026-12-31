@@ -150,6 +150,12 @@ function isEligiblePeer(peer) {
   ) {
     return false;
   }
+  if (
+    peer.minFreeOsRamMiB !== undefined &&
+    (!Number.isFinite(peer.minFreeOsRamMiB) || peer.minFreeOsRamMiB < 1024)
+  ) {
+    return false;
+  }
   const inFlight = peer.inFlight ?? 0;
   const ewmaMs = peer.ewmaMs ?? 0;
   if (!Number.isFinite(inFlight) || inFlight < 0) return false;
@@ -160,7 +166,42 @@ function isEligiblePeer(peer) {
 function effectiveLoad(peer) {
   const inFlight = peer.inFlight ?? 0;
   const ewmaMs = peer.ewmaMs ?? 0;
-  return inFlight + ewmaMs / 1000;
+  let spillPenalty = 0;
+  const mode = peer.moeSpillMode ?? peer.moe_spill_mode;
+  if (mode === "os_paged_spill") spillPenalty = 2.0;
+  else if (mode === "nvme_direct") spillPenalty = 0.5;
+  else if (mode === "cpu_inplace") spillPenalty = 0.2;
+  return inFlight + ewmaMs / 1000 + spillPenalty;
+}
+
+/**
+ * Troubleshooting hint from Video 33 (i29N3HB_o4Q, FerrousLLM/Ollama v0.40.14):
+ * On Windows + NVIDIA, Ollama defaults use_mmap off, crashing large spilling models.
+ * Returns { use_mmap: true|null, reason } so UIs can guide users without altering Linux/macOS defaults.
+ */
+export function recommendOllamaWindowsMmap({ os, gpuVendor, modelSizeGB, vramGB }) {
+  if (!Number.isFinite(modelSizeGB) || modelSizeGB <= 0) {
+    throw new RangeError("modelSizeGB must be finite > 0");
+  }
+  if (!Number.isFinite(vramGB) || vramGB < 0) {
+    throw new RangeError("vramGB must be finite >= 0");
+  }
+  const isWin = String(os || "").toLowerCase().startsWith("win");
+  const isNvidia = String(gpuVendor || "").toLowerCase().includes("nvidia");
+  if (isWin && isNvidia && modelSizeGB > vramGB) {
+    return {
+      use_mmap: true,
+      bypass_page_cache_recommended: true,
+      reason: "Windows+NVIDIA spilling model: enable use_mmap=true to avoid Ollama load crash (load fix, not decode speedup).",
+    };
+  }
+  return {
+    use_mmap: null,
+    bypass_page_cache_recommended: modelSizeGB > vramGB,
+    reason: modelSizeGB > vramGB
+      ? "Model exceeds VRAM; prefer O_DIRECT / direct SSD bypass where supported to protect min free OS RAM."
+      : "Model fits in VRAM; default memory mapping is sufficient.",
+  };
 }
 
 function readUnitRng(rngFn) {
