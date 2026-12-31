@@ -22,8 +22,13 @@ import { OffHoursBurstMonitor, verifyPackManifestSignature } from "./nexusSecuri
 import { computeEvalCacheKey, listToolLoopPresets } from "./nexusToolLoopPreset.js";
 import { listReviewComboPresets, listSmolSwarmRoles, parseRunBudgetHeader } from "./nexusReviewPresets.js";
 import { parseLoopPoolHeader } from "./nexusLoopPool.js";
+import { classifyNetworkTier, checkQueueStability, pickPowerOfTwo } from "./nexusLoadBalancer.js";
+import { estimateErasureStorage, evaluateRoofline } from "./nexusStorageRouter.js";
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
+const MAX_PLAN_BODY_BYTES = 16 * 1024;
+const ROOFLINE_KEYS = ["peakGflops", "memBandwidthGBs", "arithmeticIntensity", "activeBytesGB"];
+const QUEUE_KEYS = ["arrivalRatePerSec", "serviceRatePerSec", "concurrency"];
 const DEFAULT_HOST = "127.0.0.1";
 const DEFAULT_PORT = 20128;
 
@@ -54,22 +59,53 @@ function sendJson(res, status, payload) {
   res.end(body);
 }
 
-function readBody(req) {
+function readBody(req, maxBytes = MAX_BODY_BYTES) {
+  const capLabel =
+    maxBytes === MAX_BODY_BYTES
+      ? "4 MiB"
+      : maxBytes === MAX_PLAN_BODY_BYTES
+        ? "16 KiB"
+        : `${maxBytes} bytes`;
+  const declaredLen = Number(req.headers["content-length"]);
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    return Promise.reject(new PeerModerationError(`request body exceeds ${capLabel} cap`, 413));
+  }
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
+    let rejected = false;
     req.on("data", (chunk) => {
+      if (rejected) return;
       total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
-        reject(new PeerModerationError("request body exceeds 4 MiB cap", 413));
+      if (total > maxBytes) {
+        rejected = true;
+        reject(new PeerModerationError(`request body exceeds ${capLabel} cap`, 413));
         req.destroy();
         return;
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
+    req.on("end", () => {
+      if (!rejected) resolve(Buffer.concat(chunks));
+    });
+    req.on("error", (err) => {
+      if (!rejected) reject(err);
+    });
   });
+}
+
+async function readJsonObject(req, maxBytes) {
+  const raw = await readBody(req, maxBytes);
+  let body;
+  try {
+    body = JSON.parse(raw.toString("utf8") || "{}");
+  } catch {
+    return { ok: false, error: "invalid JSON body" };
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, error: "JSON body must be an object" };
+  }
+  return { ok: true, body };
 }
 
 function extractBearer(req) {
@@ -171,6 +207,70 @@ export function createNexusRouterServer(opts) {
         }
         const verdict = verifyPackManifestSignature(body.manifest_raw, body.public_key_hex, body.signature_hex);
         return sendJson(res, verdict.ok ? 200 : 422, { ok: verdict.ok, reason: verdict.reason });
+      }
+
+      if (m === "POST" && p === "/v1/nexus/storage-estimate") {
+        const parsed = await readJsonObject(req, MAX_PLAN_BODY_BYTES);
+        if (!parsed.ok) {
+          return sendJson(res, 400, { error: { message: parsed.error, code: "bad_request" } });
+        }
+        const { body } = parsed;
+        try {
+          const storage = estimateErasureStorage({
+            baseGB: body.baseGB,
+            deltasCount: body.deltasCount,
+            deltaGB: body.deltaGB,
+            kvSessions: body.kvSessions,
+            kvPerSessionGB: body.kvPerSessionGB,
+            kvDedupEta: body.kvDedupEta,
+            dataShards: body.dataShards,
+            parityShards: body.parityShards,
+            peerCount: body.peerCount,
+          });
+          const hasRoofline = ROOFLINE_KEYS.some((k) => Object.hasOwn(body, k));
+          const roofline = hasRoofline
+            ? evaluateRoofline({
+                peakGflops: body.peakGflops,
+                memBandwidthGBs: body.memBandwidthGBs,
+                arithmeticIntensity: body.arithmeticIntensity,
+                activeBytesGB: body.activeBytesGB,
+              })
+            : null;
+          return sendJson(res, 200, { ok: true, storage, ...(roofline ? { roofline } : {}) });
+        } catch (err) {
+          if (err instanceof RangeError || err instanceof TypeError) {
+            return sendJson(res, 400, { error: { message: err.message, code: "bad_request" } });
+          }
+          throw err;
+        }
+      }
+
+      if (m === "POST" && p === "/v1/nexus/load-balance/plan") {
+        const parsed = await readJsonObject(req, MAX_PLAN_BODY_BYTES);
+        if (!parsed.ok) {
+          return sendJson(res, 400, { error: { message: parsed.error, code: "bad_request" } });
+        }
+        const { body } = parsed;
+        try {
+          const network = classifyNetworkTier({ downMbps: body.downMbps, upMbps: body.upMbps });
+          const out = { ok: true, network };
+          if (QUEUE_KEYS.some((k) => Object.hasOwn(body, k))) {
+            out.queue = checkQueueStability({
+              arrivalRatePerSec: body.arrivalRatePerSec,
+              serviceRatePerSec: body.serviceRatePerSec,
+              concurrency: body.concurrency,
+            });
+          }
+          if (Object.hasOwn(body, "peers")) {
+            out.selected_peer = pickPowerOfTwo(body.peers);
+          }
+          return sendJson(res, 200, out);
+        } catch (err) {
+          if (err instanceof RangeError || err instanceof TypeError) {
+            return sendJson(res, 400, { error: { message: err.message, code: "bad_request" } });
+          }
+          throw err;
+        }
       }
 
       if (m === "GET" && p === "/v1/presets") {
@@ -336,6 +436,7 @@ export function createNexusRouterServer(opts) {
       return sendJson(res, 404, { error: { message: "not found", code: "not_found" } });
     } catch (err) {
       if (err instanceof PeerModerationError || err instanceof NexusP2pSelectorError) {
+        if (err.status === 413) res.shouldKeepAlive = false;
         return sendJson(res, err.status || 400, { error: { message: err.message, code: "nexus_router_refused" } });
       }
       return sendJson(res, 502, { error: { message: "upstream gateway error", code: "bad_gateway" } });

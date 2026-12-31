@@ -516,3 +516,125 @@ describe("NXR-12: Dory 2.0 loop-count k-pool isolation & Möbius impedance", () 
     assert.equal(stalled.status, "stalled_mismatch");
   });
 });
+
+describe("NXR-15: Black-Hole Whitepaper v3 planning HTTP routes", () => {
+  it("enforces auth, 16 KiB body cap, RS(8,4)/roofline estimation, 300/30 load-balance plan, and 400 on bad input", async () => {
+    const server = createNexusRouterServer({
+      host: "127.0.0.1",
+      port: 0,
+      apiKey: "nxr15-secret-key",
+      gatewayUrl: "http://127.0.0.1:19999",
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    const postRaw = (p, rawBody, token = "nxr15-secret-key") =>
+      new Promise((resolve, reject) => {
+        const headers = { "Content-Type": "application/json" };
+        if (token) headers.Authorization = `Bearer ${token}`;
+        headers["Content-Length"] = Buffer.byteLength(rawBody);
+        const r = http.request(`http://127.0.0.1:${port}${p}`, { method: "POST", headers }, (res) => {
+          let text = "";
+          res.on("data", (c) => (text += c));
+          res.on("end", () => resolve({ status: res.statusCode, json: JSON.parse(text || "{}") }));
+        });
+        r.on("error", reject);
+        r.end(rawBody);
+      });
+    const post = (p, body, token = "nxr15-secret-key") => postRaw(p, JSON.stringify(body), token);
+
+    try {
+      // Unauthenticated callers must get 401 when apiKey is configured.
+      assert.equal((await post("/v1/nexus/storage-estimate", { baseGB: 510 }, "")).status, 401);
+      assert.equal((await post("/v1/nexus/load-balance/plan", { downMbps: 300, upMbps: 30 }, "")).status, 401);
+      assert.equal((await post("/v1/nexus/storage-estimate", { baseGB: 510 }, "wrong-key")).status, 401);
+
+      // Valid RS(8,4) storage estimate (without and with roofline).
+      const rsOnly = await post("/v1/nexus/storage-estimate", {
+        baseGB: 510,
+        deltasCount: 9,
+        deltaGB: 2,
+        kvSessions: 100,
+        kvPerSessionGB: 11,
+        kvDedupEta: 0.6,
+        dataShards: 8,
+        parityShards: 4,
+        peerCount: 1000,
+      });
+      assert.equal(rsOnly.status, 200);
+      assert.equal(rsOnly.json.ok, true);
+      assert.equal(rsOnly.json.storage.logical_gb, 1188);
+      assert.equal(rsOnly.json.storage.rs_network_gb, 1782);
+      assert.equal(rsOnly.json.storage.rs_gb_per_peer, 1.782);
+      assert.equal(rsOnly.json.roofline, undefined);
+
+      const rsRoof = await post("/v1/nexus/storage-estimate", {
+        baseGB: 510,
+        dataShards: 8,
+        parityShards: 4,
+        peakGflops: 50000,
+        memBandwidthGBs: 360,
+        arithmeticIntensity: 2,
+        activeBytesGB: 2.2,
+      });
+      assert.equal(rsRoof.status, 200);
+      assert.equal(rsRoof.json.roofline.bottleneck, "memory_bandwidth");
+      assert.ok(rsRoof.json.roofline.decode_tok_s_ceiling > 160 && rsRoof.json.roofline.decode_tok_s_ceiling < 170);
+
+      // Valid 300/30 Mbps load-balance plan (network-only, plus queue + peers).
+      const netOnly = await post("/v1/nexus/load-balance/plan", { downMbps: 300, upMbps: 30 });
+      assert.equal(netOnly.status, 200);
+      assert.equal(netOnly.json.ok, true);
+      assert.equal(netOnly.json.network.tier, "consumer_asymmetric");
+      assert.equal(netOnly.json.network.maxSafeUplinkMbps, 15);
+      assert.equal(netOnly.json.network.allowMonolithicMirror, false);
+      assert.equal(netOnly.json.queue, undefined);
+      assert.equal(netOnly.json.selected_peer, undefined);
+
+      const fullPlan = await post("/v1/nexus/load-balance/plan", {
+        downMbps: 300,
+        upMbps: 30,
+        arrivalRatePerSec: 8,
+        serviceRatePerSec: 2,
+        concurrency: 5,
+        peers: [
+          { peer_id: "sat", saturated: true, inFlight: 0, ewmaMs: 1 },
+          { peer_id: "pkl", serialization_safety: "pickle", inFlight: 0, ewmaMs: 1 },
+          { peer_id: "safe", inFlight: 1, ewmaMs: 25 },
+        ],
+      });
+      assert.equal(fullPlan.status, 200);
+      assert.equal(fullPlan.json.queue.rho, 0.8);
+      assert.equal(fullPlan.json.queue.saturated, true);
+      assert.equal(fullPlan.json.queue.stable, true);
+      assert.equal(fullPlan.json.selected_peer.peer_id, "safe");
+
+      const noEligible = await post("/v1/nexus/load-balance/plan", {
+        downMbps: 300,
+        upMbps: 30,
+        peers: [{ peer_id: "blk", blocked: true }],
+      });
+      assert.equal(noEligible.status, 200);
+      assert.equal(noEligible.json.selected_peer, null);
+
+      // Invalid inputs return 400 (RangeError, TypeError, malformed/non-object JSON, partial optional groups).
+      assert.equal((await post("/v1/nexus/storage-estimate", { baseGB: -1 })).status, 400);
+      assert.equal((await post("/v1/nexus/storage-estimate", { baseGB: 510, dataShards: 0 })).status, 400);
+      assert.equal((await post("/v1/nexus/storage-estimate", { baseGB: 510, peakGflops: 50000 })).status, 400);
+      assert.equal((await postRaw("/v1/nexus/storage-estimate", "{bad-json")).status, 400);
+      assert.equal((await postRaw("/v1/nexus/storage-estimate", "[]")).status, 400);
+
+      assert.equal((await post("/v1/nexus/load-balance/plan", { downMbps: 0, upMbps: 30 })).status, 400);
+      assert.equal((await post("/v1/nexus/load-balance/plan", { downMbps: 300, upMbps: 30, concurrency: 0 })).status, 400);
+      assert.equal((await post("/v1/nexus/load-balance/plan", { downMbps: 300, upMbps: 30, arrivalRatePerSec: 1 })).status, 400);
+      assert.equal((await post("/v1/nexus/load-balance/plan", { downMbps: 300, upMbps: 30, peers: "bad" })).status, 400);
+      assert.equal((await postRaw("/v1/nexus/load-balance/plan", "null")).status, 400);
+
+      // Bodies exceeding 16 KiB cap return 413.
+      const oversize = JSON.stringify({ baseGB: 510, pad: "x".repeat(17 * 1024) });
+      assert.equal((await postRaw("/v1/nexus/storage-estimate", oversize)).status, 413);
+      assert.equal((await postRaw("/v1/nexus/load-balance/plan", oversize)).status, 413);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});
