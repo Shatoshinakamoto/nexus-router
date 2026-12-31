@@ -36,6 +36,10 @@ import {
   PACK_SIGNATURE_DOMAIN,
   verifyPackManifestSignature,
 } from "../../open-sse/nexus/nexusSecurityGuard.js";
+import {
+  computeEvalCacheKey,
+  listToolLoopPresets,
+} from "../../open-sse/nexus/nexusToolLoopPreset.js";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const makePubPeer = (n) => `peer-${n.toString(16).padStart(24, "0")}`;
@@ -461,5 +465,18 @@ describe("NXR-09: Signed manifest verification and off-hours burst alerts", () =
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
+  });
+});
+
+describe("NXR-10: Dual-loop routing presets and eval-cache keys", () => {
+  it("exposes inner-loop/architect/hybrid presets and isolates tenant eval-cache keys", () => {
+    const presets = listToolLoopPresets();
+    assert.equal(presets.length, 3);
+    assert.equal(presets.find((p) => p.id === "inner-loop-fast").release_gate_eligible, false);
+    assert.equal(presets.find((p) => p.id === "architect-review").release_gate_eligible, true);
+    const k1 = computeEvalCacheKey("key-a", "nexus/auto", "hi");
+    const k2 = computeEvalCacheKey("key-b", "nexus/auto", "hi");
+    assert.equal(k1.length, 64);
+    assert.notEqual(k1, k2);
   });
 });

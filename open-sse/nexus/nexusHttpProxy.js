@@ -19,6 +19,7 @@ import { resolveNexusP2pBaseUrl, resolveNexusP2pRequest, NexusP2pSelectorError }
 import { PeerModerationError, PeerModerationStore } from "./nexusPeerModeration.js";
 import { filterCatalogByRangeRule } from "./nexusRangeCombo.js";
 import { OffHoursBurstMonitor, verifyPackManifestSignature } from "./nexusSecurityGuard.js";
+import { computeEvalCacheKey, listToolLoopPresets } from "./nexusToolLoopPreset.js";
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const DEFAULT_HOST = "127.0.0.1";
@@ -174,6 +175,10 @@ export function createNexusRouterServer(opts) {
         return sendJson(res, 200, { ok: true, presets: buildClientPresets(`http://${host}:${port}`) });
       }
 
+      if (m === "GET" && p === "/v1/presets/tool-loops") {
+        return sendJson(res, 200, { ok: true, presets: listToolLoopPresets() });
+      }
+
       if (m === "GET" && p === "/v1/peers") {
         const cap = await fetchJsonOptional("/v1/peers/capabilities");
         return sendJson(res, 200, {
@@ -271,6 +276,13 @@ export function createNexusRouterServer(opts) {
         const outHeaders = upstreamHeaders({ "Content-Type": "application/json" });
         const excludeHeader = moderation.buildExcludePeersHeader(tenant);
         if (excludeHeader) outHeaders["X-P2P-Exclude-Peers"] = excludeHeader;
+        if (String(req.headers["x-nexus-eval-pure"] || "").toLowerCase() === "true") {
+          outHeaders["X-Nexus-Eval-Cache-Key"] = computeEvalCacheKey(
+            tenant,
+            String(parsed.model || ""),
+            JSON.stringify(parsed.messages || parsed.input || ""),
+          );
+        }
 
         if (typeof parsed.model === "string" && parsed.model.trim()) {
           const gen = resolveGeneralizedRoute(parsed.model);
