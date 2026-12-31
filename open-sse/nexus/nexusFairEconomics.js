@@ -38,6 +38,9 @@ export function computeUnitCostPer1M(options) {
     egressUSDPerGB = 0,
     wearUSDPer1M = 0,
     metaUSDPer1M = 0,
+    loopCount = 1,
+    loopBaseParamsB = 3.7,
+    loopDeltaParamsB = 1.5,
   } = options;
 
   assertNonNeg("capexUSD", capexUSD);
@@ -51,9 +54,14 @@ export function computeUnitCostPer1M(options) {
   assertNonNeg("egressUSDPerGB", egressUSDPerGB);
   assertNonNeg("wearUSDPer1M", wearUSDPer1M);
   assertNonNeg("metaUSDPer1M", metaUSDPer1M);
+  assertInt("loopCount", loopCount, 1, 16);
+  assertPos("loopBaseParamsB", loopBaseParamsB);
+  assertNonNeg("loopDeltaParamsB", loopDeltaParamsB);
 
+  const loopComputeMultiplier =
+    loopCount === 1 ? 1.0 : (loopBaseParamsB + (loopCount - 1) * loopDeltaParamsB) / loopBaseParamsB;
   const effectiveTokS = tokensPerSec * utilization;
-  const nodeHoursPer1M = 1e6 / (3600 * effectiveTokS);
+  const nodeHoursPer1M = (1e6 / (3600 * effectiveTokS)) * loopComputeMultiplier;
   const capexPerHour = capexUSD / lifespanHours;
   const elecPerHour = pue * (totalWatts / 1000) * electricityUSDPerKWh;
   const computeUSDPer1M = nodeHoursPer1M * (capexPerHour + elecPerHour);
@@ -66,6 +74,8 @@ export function computeUnitCostPer1M(options) {
 
   return {
     effectiveTokS,
+    loopCount,
+    loopComputeMultiplier,
     nodeHoursPer1M,
     hourlyCostUSD: capexPerHour + elecPerHour,
     computeUSDPer1M,

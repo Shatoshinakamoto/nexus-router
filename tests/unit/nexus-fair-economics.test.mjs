@@ -139,3 +139,35 @@ test("rejects invalid economic inputs fail-closed", () => {
   assert.throws(() => computeConcentrationHHI([]), RangeError);
   assert.throws(() => computeConcentrationHHI([0, 0]), RangeError);
 });
+
+test("NXR-20: computeUnitCostPer1M scales compute cost by Dory 2.0 loop count k", () => {
+  const k1 = computeUnitCostPer1M({
+    capexUSD: 1600,
+    totalWatts: 400,
+    electricityUSDPerKWh: 0.15,
+    tokensPerSec: 100,
+    loopCount: 1,
+  });
+  const k4 = computeUnitCostPer1M({
+    capexUSD: 1600,
+    totalWatts: 400,
+    electricityUSDPerKWh: 0.15,
+    tokensPerSec: 100,
+    loopCount: 4,
+    loopBaseParamsB: 3.7,
+    loopDeltaParamsB: 1.5,
+  });
+  assert.equal(k1.loopComputeMultiplier, 1);
+  assert.ok(Math.abs(k4.loopComputeMultiplier - 8.2 / 3.7) < 1e-9);
+  assert.ok(k4.unitCostUSDPer1M > k1.unitCostUSDPer1M * 2.2);
+  assert.throws(
+    () =>
+      computeUnitCostPer1M({
+        totalWatts: 400,
+        electricityUSDPerKWh: 0.15,
+        tokensPerSec: 100,
+        loopCount: 0,
+      }),
+    RangeError,
+  );
+});

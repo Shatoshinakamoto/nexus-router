@@ -178,3 +178,87 @@ function round3(v) {
 function round4(v) {
   return Math.round(v * 10000) / 10000;
 }
+
+/**
+ * Pollaczek-Khinchine M/G/1 mean queueing wait (Whitepaper v7.0 §2.19).
+ * Captures heavy-tailed LLM output lengths where squaredCoeffVar (cs^2) > 1
+ * causes waits far worse than M/M/1 exponential assumptions (cs^2 = 1).
+ */
+export function checkMG1QueueWait({ rho, meanServiceTimeSec, squaredCoeffVar = 1.0 }) {
+  if (!Number.isFinite(rho) || rho < 0) {
+    throw new RangeError("rho must be finite >= 0");
+  }
+  if (!Number.isFinite(meanServiceTimeSec) || meanServiceTimeSec <= 0) {
+    throw new RangeError("meanServiceTimeSec must be finite > 0");
+  }
+  if (!Number.isFinite(squaredCoeffVar) || squaredCoeffVar < 0) {
+    throw new RangeError("squaredCoeffVar must be finite >= 0");
+  }
+  if (rho >= 1) {
+    return {
+      rho: round4(rho),
+      stable: false,
+      saturated: true,
+      squaredCoeffVar: round4(squaredCoeffVar),
+      meanWaitSec: Number.POSITIVE_INFINITY,
+      mm1WaitSec: Number.POSITIVE_INFINITY,
+      heavyTailMultiplier: round4((1 + squaredCoeffVar) / 2),
+    };
+  }
+  const mm1Wait = (rho / (1 - rho)) * meanServiceTimeSec;
+  const heavyTailMultiplier = (1 + squaredCoeffVar) / 2;
+  return {
+    rho: round4(rho),
+    stable: true,
+    saturated: rho >= SATURATION_KNEE,
+    squaredCoeffVar: round4(squaredCoeffVar),
+    meanWaitSec: round3(mm1Wait * heavyTailMultiplier),
+    mm1WaitSec: round3(mm1Wait),
+    heavyTailMultiplier: round4(heavyTailMultiplier),
+  };
+}
+
+/**
+ * Length-independent KV-migration vs recompute break-even (Whitepaper v7.0 §2.19).
+ * Shipping KV beats recomputing iff linkGbps > kvBytesPerToken * prefillTokPerSec * 8 / 1e9.
+ */
+export function shouldShipKvCache({ kvBytesPerToken, prefillTokPerSec, linkGbps }) {
+  if (!Number.isFinite(kvBytesPerToken) || kvBytesPerToken < 0) {
+    throw new RangeError("kvBytesPerToken must be finite >= 0");
+  }
+  if (!Number.isFinite(prefillTokPerSec) || prefillTokPerSec <= 0) {
+    throw new RangeError("prefillTokPerSec must be finite > 0");
+  }
+  if (!Number.isFinite(linkGbps) || linkGbps <= 0) {
+    throw new RangeError("linkGbps must be finite > 0");
+  }
+  const breakevenGbps = (kvBytesPerToken * prefillTokPerSec * 8) / 1e9;
+  return {
+    breakevenGbps: round4(breakevenGbps),
+    linkGbps: round4(linkGbps),
+    shipWins: linkGbps > breakevenGbps,
+    marginRatio: breakevenGbps > 0 ? round4(linkGbps / breakevenGbps) : Number.POSITIVE_INFINITY,
+  };
+}
+
+/**
+ * Closed-form lossless entropy-coding cost gate (Whitepaper v7.0 §2.20).
+ * Decompressing on the fly beats raw reads iff storageBandwidthMBs < decompressMBs * (1 - ratio).
+ */
+export function evaluateRansCostGate({ storageBandwidthMBs, decompressMBs, ratio }) {
+  if (!Number.isFinite(storageBandwidthMBs) || storageBandwidthMBs <= 0) {
+    throw new RangeError("storageBandwidthMBs must be finite > 0");
+  }
+  if (!Number.isFinite(decompressMBs) || decompressMBs <= 0) {
+    throw new RangeError("decompressMBs must be finite > 0");
+  }
+  if (!Number.isFinite(ratio) || ratio <= 0 || ratio >= 1) {
+    throw new RangeError("ratio must be finite in (0, 1)");
+  }
+  const breakevenBandwidthMBs = decompressMBs * (1 - ratio);
+  return {
+    breakevenBandwidthMBs: round3(breakevenBandwidthMBs),
+    storageBandwidthMBs: round3(storageBandwidthMBs),
+    ransWins: storageBandwidthMBs < breakevenBandwidthMBs,
+  };
+}

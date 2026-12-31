@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  checkMG1QueueWait,
   checkQueueStability,
   classifyNetworkTier,
   estimateTransferSeconds,
+  evaluateRansCostGate,
   pickPowerOfTwo,
+  shouldShipKvCache,
   updateEwmaLatency,
 } from "../../open-sse/nexus/index.js";
 
@@ -181,4 +184,31 @@ test("pickPowerOfTwo skips saturated, blocked, and pickle peers and picks lower 
   assert.throws(() => pickPowerOfTwo(peers, "bad-rng"), TypeError);
   assert.throws(() => pickPowerOfTwo(peers, () => 1), RangeError);
   assert.throws(() => pickPowerOfTwo(peers, () => -0.1), RangeError);
+});
+
+test("NXR-20: M/G/1 Pollaczek-Khinchine, KV migration break-even & rANS cost gate (Whitepaper v7.0)", () => {
+  const mm1 = checkMG1QueueWait({ rho: 0.8, meanServiceTimeSec: 4.0, squaredCoeffVar: 1.0 });
+  assert.equal(mm1.meanWaitSec, 16);
+  const det = checkMG1QueueWait({ rho: 0.8, meanServiceTimeSec: 4.0, squaredCoeffVar: 0.0 });
+  assert.equal(det.meanWaitSec, 8);
+  const heavy = checkMG1QueueWait({ rho: 0.8, meanServiceTimeSec: 4.0, squaredCoeffVar: 5.06 });
+  assert.ok(heavy.meanWaitSec > 48 && heavy.meanWaitSec < 49);
+  assert.equal(heavy.stable, true);
+  assert.equal(heavy.saturated, true);
+  assert.equal(checkMG1QueueWait({ rho: 1.0, meanServiceTimeSec: 4.0 }).stable, false);
+
+  const shipLow = shouldShipKvCache({ kvBytesPerToken: 57344, prefillTokPerSec: 654, linkGbps: 1.0 });
+  assert.equal(shipLow.shipWins, true);
+  const shipHigh = shouldShipKvCache({ kvBytesPerToken: 57344, prefillTokPerSec: 9400, linkGbps: 1.0 });
+  assert.equal(shipHigh.shipWins, false);
+
+  const ransNvme = evaluateRansCostGate({ storageBandwidthMBs: 1800, decompressMBs: 450, ratio: 0.663 });
+  assert.equal(ransNvme.ransWins, false);
+  assert.ok(ransNvme.breakevenBandwidthMBs > 150 && ransNvme.breakevenBandwidthMBs < 155);
+  const ransSlow = evaluateRansCostGate({ storageBandwidthMBs: 100, decompressMBs: 450, ratio: 0.663 });
+  assert.equal(ransSlow.ransWins, true);
+
+  assert.throws(() => checkMG1QueueWait({ rho: -0.1, meanServiceTimeSec: 1 }), RangeError);
+  assert.throws(() => shouldShipKvCache({ kvBytesPerToken: 100, prefillTokPerSec: 0, linkGbps: 1 }), RangeError);
+  assert.throws(() => evaluateRansCostGate({ storageBandwidthMBs: 100, decompressMBs: 400, ratio: 1 }), RangeError);
 });
