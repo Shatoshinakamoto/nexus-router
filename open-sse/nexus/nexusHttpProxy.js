@@ -20,6 +20,7 @@ import { PeerModerationError, PeerModerationStore } from "./nexusPeerModeration.
 import { filterCatalogByRangeRule } from "./nexusRangeCombo.js";
 import { OffHoursBurstMonitor, verifyPackManifestSignature } from "./nexusSecurityGuard.js";
 import { computeEvalCacheKey, listToolLoopPresets } from "./nexusToolLoopPreset.js";
+import { listReviewComboPresets, listSmolSwarmRoles, parseRunBudgetHeader } from "./nexusReviewPresets.js";
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const DEFAULT_HOST = "127.0.0.1";
@@ -177,6 +178,19 @@ export function createNexusRouterServer(opts) {
 
       if (m === "GET" && p === "/v1/presets/tool-loops") {
         return sendJson(res, 200, { ok: true, presets: listToolLoopPresets() });
+      }
+
+      if (m === "GET" && p === "/v1/presets/review-combos") {
+        const budget = parseRunBudgetHeader(req.headers["x-nexus-run-budget-usd"]);
+        if (!budget.ok) {
+          return sendJson(res, 400, { ok: false, error: budget.error });
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          presets: listReviewComboPresets(),
+          swarm_roles: listSmolSwarmRoles(),
+          run_budget_micro_usd: budget.micro_usd,
+        });
       }
 
       if (m === "GET" && p === "/v1/peers") {

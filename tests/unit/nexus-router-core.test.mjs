@@ -40,6 +40,12 @@ import {
   computeEvalCacheKey,
   listToolLoopPresets,
 } from "../../open-sse/nexus/nexusToolLoopPreset.js";
+import {
+  listReviewComboPresets,
+  listSmolSwarmRoles,
+  validateCrossFamilyReview,
+  parseRunBudgetHeader,
+} from "../../open-sse/nexus/nexusReviewPresets.js";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const makePubPeer = (n) => `peer-${n.toString(16).padStart(24, "0")}`;
@@ -478,5 +484,21 @@ describe("NXR-10: Dual-loop routing presets and eval-cache keys", () => {
     const k2 = computeEvalCacheKey("key-b", "nexus/auto", "hi");
     assert.equal(k1.length, 64);
     assert.notEqual(k1, k2);
+  });
+});
+
+describe("NXR-11: Cross-model hostile review presets, budget header & SmolSwarm roles", () => {
+  it("blocks same-family self-grading and enforces bounded run budget headers", () => {
+    const presets = listReviewComboPresets();
+    assert.equal(presets.length, 3);
+    assert.ok(presets.every((p) => p.requires_distinct_family && p.one_way_door_human_required));
+    assert.equal(listSmolSwarmRoles().filter((r) => r.requires_independent_actor).length, 2);
+    assert.equal(validateCrossFamilyReview("qwen", "qwen").ok, false);
+    assert.equal(validateCrossFamilyReview("qwen", "claude").ok, true);
+    assert.equal(parseRunBudgetHeader("12.50").micro_usd, 12_500_000);
+    assert.equal(parseRunBudgetHeader("0").ok, false);
+    assert.equal(parseRunBudgetHeader("999").ok, false);
+    assert.equal(parseRunBudgetHeader("abc").ok, false);
+    assert.equal(parseRunBudgetHeader("").micro_usd, null);
   });
 });
