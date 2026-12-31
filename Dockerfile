@@ -272,7 +272,7 @@ RUN --mount=type=cache,id=s/92ca8a61-c1ba-421f-a389-d48ac7258c2d-next-cache,targ
 # entrypoint script, child_process.exec() and the npm-based installers need; unlike Alpine it
 # is glibc, which onnxruntime-node requires. Pinned by digest (Dependabot docker bumps it);
 # `apk add` then pulls the current, patched package set at build time.
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd AS runtime-os
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:c9fed9cbb8ca6037d15ebc1f6d5f04fbc19be26b558e8f678396a9ada2651f32 AS runtime-os
 WORKDIR /app
 # Same `node` user and UID/GID 1000 as the Debian image, so an existing /app/data volume keeps
 # working after an upgrade. The Node floor (26.15.1, CVE-2026-143945; supersedes the 26.12.1
