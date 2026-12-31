@@ -4,3 +4,4 @@ export * from "./nexusPeerModeration.js";
 export * from "./nexusRangeCombo.js";
 export * from "./nexusClientPresets.js";
 export * from "./nexusHttpProxy.js";
+export * from "./nexusSecurityGuard.js";

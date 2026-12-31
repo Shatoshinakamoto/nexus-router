@@ -18,6 +18,7 @@ import { DASHBOARD_CSP, DASHBOARD_HTML, DASHBOARD_JS } from "./nexusDashboardUi.
 import { resolveNexusP2pBaseUrl, resolveNexusP2pRequest, NexusP2pSelectorError } from "./nexusP2p.js";
 import { PeerModerationError, PeerModerationStore } from "./nexusPeerModeration.js";
 import { filterCatalogByRangeRule } from "./nexusRangeCombo.js";
+import { OffHoursBurstMonitor, verifyPackManifestSignature } from "./nexusSecurityGuard.js";
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const DEFAULT_HOST = "127.0.0.1";
@@ -89,6 +90,7 @@ export function createNexusRouterServer(opts) {
   const gatewayBase = resolveNexusP2pBaseUrl(opts.gatewayUrl);
   const gatewayApiKey = opts.gatewayApiKey || "";
   const moderation = opts.moderationStore || new PeerModerationStore();
+  const burstMonitor = opts.burstMonitor || new OffHoursBurstMonitor();
   const doFetch = opts.fetchImpl || fetch;
 
   const upstreamHeaders = (extra = {}) => {
@@ -147,6 +149,26 @@ export function createNexusRouterServer(opts) {
       }
       // Tenant ID is derived by SHA-256 prefix (never storing raw API keys, CWE-532 / CWE-639).
       const tenant = hashTenant(callerToken);
+      burstMonitor.record(tenant, p);
+
+      if (m === "GET" && p === "/v1/security/alerts") {
+        return sendJson(res, 200, { ok: true, alerts: burstMonitor.recentAlerts(tenant) });
+      }
+
+      if (m === "POST" && p === "/v1/security/verify-manifest") {
+        const raw = await readBody(req);
+        let body;
+        try {
+          body = JSON.parse(raw.toString("utf8") || "{}");
+        } catch {
+          return sendJson(res, 400, { error: { message: "invalid JSON body", code: "bad_request" } });
+        }
+        if (typeof body.manifest_raw !== "string") {
+          return sendJson(res, 400, { error: { message: "manifest_raw must be a string", code: "bad_request" } });
+        }
+        const verdict = verifyPackManifestSignature(body.manifest_raw, body.public_key_hex, body.signature_hex);
+        return sendJson(res, verdict.ok ? 200 : 422, { ok: verdict.ok, reason: verdict.reason });
+      }
 
       if (m === "GET" && p === "/v1/presets") {
         return sendJson(res, 200, { ok: true, presets: buildClientPresets(`http://${host}:${port}`) });

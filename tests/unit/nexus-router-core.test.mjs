@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -30,6 +31,11 @@ import {
   shouldFallbackToNetwork,
   validateRangeComboRule,
 } from "../../open-sse/nexus/nexusRangeCombo.js";
+import {
+  OffHoursBurstMonitor,
+  PACK_SIGNATURE_DOMAIN,
+  verifyPackManifestSignature,
+} from "../../open-sse/nexus/nexusSecurityGuard.js";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const makePubPeer = (n) => `peer-${n.toString(16).padStart(24, "0")}`;
@@ -374,5 +380,86 @@ describe("NXR-08: OmniRoute + 9Router + NEXUS visual dashboard parity", () => {
     assert.ok(shell.includes("NexusRestoredBar"));
     const standaloneUi = fs.readFileSync(path.join(REPO_ROOT, "open-sse/nexus/nexusDashboardUi.js"), "utf8");
     assert.ok(standaloneUi.includes('id="viewSwitch"') && standaloneUi.includes('id="themeSwitch"') && standaloneUi.includes("#e56a4a"));
+  });
+});
+
+describe("NXR-09: Signed manifest verification and off-hours burst alerts", () => {
+  it("verifies detached Ed25519 pack manifests and rejects tampered bytes", () => {
+    const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+    const rawKeyHex = publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex");
+    const manifest = '{"schema":"nexus.custom-domain-packs.v1","packs":[]}';
+    const sigHex = crypto
+      .sign(null, Buffer.from(PACK_SIGNATURE_DOMAIN + manifest, "utf8"), privateKey)
+      .toString("hex");
+
+    assert.deepEqual(verifyPackManifestSignature(manifest, rawKeyHex, sigHex), {
+      ok: true,
+      reason: "signature_valid",
+    });
+    assert.equal(verifyPackManifestSignature(manifest + " ", rawKeyHex, sigHex).ok, false);
+    assert.equal(verifyPackManifestSignature(manifest, "bad-key", sigHex).ok, false);
+  });
+
+  it("triggers lower burst threshold during UTC holidays/off-hours and serves HTTP routes", async () => {
+    const mon = new OffHoursBurstMonitor({
+      windowMs: 60_000,
+      normalBurst: 10,
+      offHoursBurst: 3,
+      holidayDatesUtc: ["2026-12-25"],
+    });
+    const holidayMs = Date.parse("2026-12-25T14:00:00Z");
+    assert.equal(mon.record("key-abc", "/v1/chat/completions", holidayMs), null);
+    assert.equal(mon.record("key-abc", "/v1/chat/completions", holidayMs), null);
+    const alert = mon.record("key-abc", "/v1/chat/completions", holidayMs);
+    assert.ok(alert && alert.code === "OFF_HOURS_BURST_ALERT" && alert.off_hours === true);
+    assert.equal(mon.recentAlerts("key-other").length, 0);
+
+    const server = createNexusRouterServer({
+      host: "127.0.0.1",
+      port: 0,
+      gatewayUrl: "http://127.0.0.1:19999",
+      burstMonitor: mon,
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address();
+    try {
+      const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
+      const rawKeyHex = publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex");
+      const manifest = '{"schema":"nexus.custom-domain-packs.v1","packs":[]}';
+      const sigHex = crypto
+        .sign(null, Buffer.from(PACK_SIGNATURE_DOMAIN + manifest, "utf8"), privateKey)
+        .toString("hex");
+      const post = (p, body) =>
+        new Promise((resolve, reject) => {
+          const data = JSON.stringify(body);
+          const req = http.request(
+            `http://127.0.0.1:${port}${p}`,
+            { method: "POST", headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) } },
+            (res) => {
+              let text = "";
+              res.on("data", (c) => (text += c));
+              res.on("end", () => resolve({ status: res.statusCode, json: JSON.parse(text) }));
+            },
+          );
+          req.on("error", reject);
+          req.end(data);
+        });
+      const okVer = await post("/v1/security/verify-manifest", {
+        manifest_raw: manifest,
+        public_key_hex: rawKeyHex,
+        signature_hex: sigHex,
+      });
+      assert.equal(okVer.status, 200);
+      assert.equal(okVer.json.ok, true);
+      const badVer = await post("/v1/security/verify-manifest", {
+        manifest_raw: manifest + "x",
+        public_key_hex: rawKeyHex,
+        signature_hex: sigHex,
+      });
+      assert.equal(badVer.status, 422);
+      assert.equal(badVer.json.ok, false);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });
