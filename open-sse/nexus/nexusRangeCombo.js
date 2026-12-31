@@ -13,6 +13,7 @@ const TRUST_RANK = Object.freeze({ public: 0, trusted: 1, private: 2 });
 const ENGINE_SET = new Set(ENGINES);
 const TIER_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const FALLBACK_STATUSES = new Set([402, 429, 502, 503, 504]);
+const SPILL_MODE_SET = new Set(["none", "cpu_inplace", "nvme_direct", "os_paged_spill"]);
 
 export function validateRangeComboRule(rule) {
   if (!rule || typeof rule !== "object" || Array.isArray(rule)) {
@@ -42,6 +43,23 @@ export function validateRangeComboRule(rule) {
   if (!ENGINE_SET.has(enginePolicy)) {
     throw new Error(`engine_policy must be one of ${ENGINES.join(", ")}`);
   }
+  const excludeSpillModes =
+    rule.exclude_spill_modes == null
+      ? []
+      : Array.isArray(rule.exclude_spill_modes)
+        ? rule.exclude_spill_modes
+        : null;
+  if (
+    !excludeSpillModes ||
+    excludeSpillModes.length > 4 ||
+    !excludeSpillModes.every((m) => typeof m === "string" && SPILL_MODE_SET.has(m))
+  ) {
+    throw new Error("exclude_spill_modes must contain valid spill mode strings");
+  }
+  const minFreeOsRamMiB = rule.min_free_os_ram_mib == null ? null : Number(rule.min_free_os_ram_mib);
+  if (minFreeOsRamMiB !== null && (!Number.isFinite(minFreeOsRamMiB) || minFreeOsRamMiB < 0)) {
+    throw new Error("min_free_os_ram_mib must be finite >= 0");
+  }
   return {
     tiers: [...new Set(tiers)],
     min_score_floor: minScore,
@@ -49,6 +67,8 @@ export function validateRangeComboRule(rule) {
     min_eligible_peers: minEligible,
     trust_min: trustMin,
     engine_policy: enginePolicy,
+    exclude_spill_modes: [...new Set(excludeSpillModes)],
+    min_free_os_ram_mib: minFreeOsRamMiB,
   };
 }
 
@@ -81,6 +101,12 @@ export function filterCatalogByRangeRule(catalog, rawRule) {
     }
     if (rule.min_score_floor !== null) {
       if (!nx.score_range || nx.score_range.max < rule.min_score_floor) return false;
+    }
+    if (rule.exclude_spill_modes.length > 0 && Array.isArray(nx.spill_modes) && nx.spill_modes.length > 0) {
+      if (nx.spill_modes.every((m) => rule.exclude_spill_modes.includes(m))) return false;
+    }
+    if (rule.min_free_os_ram_mib !== null && typeof nx.min_free_os_ram_mib === "number") {
+      if (nx.min_free_os_ram_mib < rule.min_free_os_ram_mib) return false;
     }
     return true;
   });
