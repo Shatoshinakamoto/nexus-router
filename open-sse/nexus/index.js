@@ -9,3 +9,4 @@ export * from "./nexusToolLoopPreset.js";
 export * from "./nexusReviewPresets.js";
 export * from "./nexusLoopPool.js";
 export * from "./nexusStorageRouter.js";
+export * from "./nexusLoadBalancer.js";
