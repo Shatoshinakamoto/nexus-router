@@ -11,3 +11,4 @@ export * from "./nexusLoopPool.js";
 export * from "./nexusStorageRouter.js";
 export * from "./nexusLoadBalancer.js";
 export * from "./nexusSelfCost.js";
+export * from "./nexusFairEconomics.js";
