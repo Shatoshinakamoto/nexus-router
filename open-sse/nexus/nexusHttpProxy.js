@@ -12,6 +12,7 @@
  */
 import crypto from "node:crypto";
 import http from "node:http";
+import { Readable } from "node:stream";
 import { deduplicateNexusCatalog, resolveGeneralizedRoute, stripNexusPrefix } from "./nexusCatalogDedup.js";
 import { buildClientPresets } from "./nexusClientPresets.js";
 import { DASHBOARD_CSP, DASHBOARD_HTML, DASHBOARD_JS } from "./nexusDashboardUi.js";
@@ -41,6 +42,8 @@ import { createOpsMetricsCollector, formatPrometheusMetrics } from "./nexusOpsMe
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_PLAN_BODY_BYTES = 16 * 1024;
+const WAIT_SESSION_RE = /^[A-Za-z0-9._:-]{1,96}$/;
+const SAFE_HEADER_VALUE_RE = /^[\x20-\x7E]{1,256}$/;
 const ROOFLINE_KEYS = ["peakGflops", "memBandwidthGBs", "arithmeticIntensity", "activeBytesGB"];
 const QUEUE_KEYS = ["arrivalRatePerSec", "serviceRatePerSec", "concurrency"];
 const DEFAULT_HOST = "127.0.0.1";
@@ -127,6 +130,24 @@ function extractBearer(req) {
   if (auth.toLowerCase().startsWith("bearer ")) return auth.slice(7).trim();
   const xKey = req.headers["x-api-key"];
   return typeof xKey === "string" ? xKey.trim() : "";
+}
+
+function applyWaitSessionHeaders(reqHeaders, outHeaders) {
+  const raw = reqHeaders["x-nexus-wait-session"];
+  if (raw === undefined || raw === null || raw === "") return { ok: true, waitSession: null };
+  if (typeof raw !== "string" || !WAIT_SESSION_RE.test(raw)) {
+    return { ok: false, error: "invalid x-nexus-wait-session header" };
+  }
+  outHeaders["X-Nexus-Wait-Session"] = raw;
+  outHeaders["X-Nexus-Non-Interrupting"] = "1";
+  return { ok: true, waitSession: raw };
+}
+
+function copyOptionalSafeHeader(reqHeaders, outHeaders, srcKey, destKey) {
+  const val = reqHeaders[srcKey];
+  if (typeof val === "string" && SAFE_HEADER_VALUE_RE.test(val)) {
+    outHeaders[destKey] = val;
+  }
 }
 
 /**
@@ -565,6 +586,49 @@ export function createNexusRouterServer(opts) {
         return sendJson(res, payload ? 200 : 502, payload || { error: { message: "gateway unavailable" } });
       }
 
+      if (
+        (m === "GET" && (p === "/v1/nexus/waits" || p.startsWith("/v1/nexus/waits/"))) ||
+        (m === "POST" && p === "/v1/nexus/waits")
+      ) {
+        if (p.startsWith("/v1/nexus/waits/")) {
+          const waitId = p.slice("/v1/nexus/waits/".length);
+          if (!WAIT_SESSION_RE.test(waitId)) {
+            return sendJson(res, 400, { error: { message: "invalid wait id", code: "bad_request" } });
+          }
+        }
+        const outHeaders = upstreamHeaders({ "X-Nexus-Non-Interrupting": "1" });
+        const waitHdr = applyWaitSessionHeaders(req.headers, outHeaders);
+        if (!waitHdr.ok) {
+          return sendJson(res, 400, { error: { message: waitHdr.error, code: "bad_request" } });
+        }
+        let bodyStr;
+        if (m === "POST") {
+          const parsed = await readJsonObject(req, MAX_PLAN_BODY_BYTES);
+          if (!parsed.ok) {
+            return sendJson(res, 400, { error: { message: parsed.error, code: "bad_request" } });
+          }
+          outHeaders["Content-Type"] = "application/json";
+          bodyStr = JSON.stringify(parsed.body);
+        }
+        const upstream = await doFetch(`${gatewayBase}${p}${url.search}`, {
+          method: m,
+          headers: outHeaders,
+          ...(bodyStr !== undefined ? { body: bodyStr } : {}),
+          redirect: "error",
+          signal: AbortSignal.timeout(10_000),
+        });
+        const respText = await upstream.text();
+        const respHeaders = {
+          "Content-Type": upstream.headers.get("content-type") || "application/json",
+          "X-Content-Type-Options": "nosniff",
+          "X-Nexus-Non-Interrupting": "1",
+        };
+        if (waitHdr.waitSession) respHeaders["X-Nexus-Wait-Session"] = waitHdr.waitSession;
+        res.writeHead(upstream.status, respHeaders);
+        res.end(respText);
+        return;
+      }
+
       if (m === "POST" && (p === "/v1/chat/completions" || p === "/v1/messages" || p === "/v1/embeddings" || p === "/v1/agents/runs")) {
         const raw = await readBody(req);
         let parsed;
@@ -575,6 +639,13 @@ export function createNexusRouterServer(opts) {
         }
         moderation.assertExplicitPeerAllowed(tenant, req.headers["x-p2p-peer"]);
         const outHeaders = upstreamHeaders({ "Content-Type": "application/json" });
+        const waitHdr = applyWaitSessionHeaders(req.headers, outHeaders);
+        if (!waitHdr.ok) {
+          return sendJson(res, 400, { error: { message: waitHdr.error, code: "bad_request" } });
+        }
+        copyOptionalSafeHeader(req.headers, outHeaders, "anthropic-version", "Anthropic-Version");
+        copyOptionalSafeHeader(req.headers, outHeaders, "x-cursor-checksum", "X-Cursor-Checksum");
+        copyOptionalSafeHeader(req.headers, outHeaders, "x-nexus-client", "X-Nexus-Client");
         const excludeHeader = moderation.buildExcludePeersHeader(tenant);
         if (excludeHeader) outHeaders["X-P2P-Exclude-Peers"] = excludeHeader;
         if (String(req.headers["x-nexus-eval-pure"] || "").toLowerCase() === "true") {
@@ -604,11 +675,25 @@ export function createNexusRouterServer(opts) {
           redirect: "error",
           signal: AbortSignal.timeout(120_000),
         });
-        const respText = await upstream.text();
-        res.writeHead(upstream.status, {
-          "Content-Type": upstream.headers.get("content-type") || "application/json",
+        const contentType = upstream.headers.get("content-type") || "application/json";
+        const respHeaders = {
+          "Content-Type": contentType,
           "X-Content-Type-Options": "nosniff",
-        });
+        };
+        if (waitHdr.waitSession) {
+          respHeaders["X-Nexus-Wait-Session"] = waitHdr.waitSession;
+          respHeaders["X-Nexus-Non-Interrupting"] = "1";
+        }
+        if (contentType.toLowerCase().includes("text/event-stream") && upstream.body) {
+          respHeaders["Cache-Control"] = "no-cache";
+          res.writeHead(upstream.status, respHeaders);
+          const stream = Readable.fromWeb(upstream.body);
+          stream.on("error", () => res.destroy());
+          stream.pipe(res);
+          return;
+        }
+        const respText = await upstream.text();
+        res.writeHead(upstream.status, respHeaders);
         res.end(respText);
         return;
       }

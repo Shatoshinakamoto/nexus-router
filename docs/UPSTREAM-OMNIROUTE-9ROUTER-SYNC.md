@@ -23,3 +23,30 @@ This document records the upstream commits audited from `cheaper-inference/OmniR
 ## Verification
 
 Unit tests in `tests/unit/nexus-upstream-compat.test.mjs` verify pagination clamping, non-mutating Ollama `thinking` -> `reasoning_content` normalization, and OpenAI-compatible body detection.
+
+## Read-Only Workspace Diff Audit (2027-01-01)
+
+Full SHA-1 tree comparison of `third_party/upstream/omniroute` and `third_party/upstream/9router` against `projects/nexus-router` (excluding `.git`, `node_modules`, `.next`, `dist`, `.cache`):
+
+### `third_party/upstream/omniroute` (pinned `5872f8b33e16`, `package.json` `3.8.56`)
+- **Tree counts:** `33,628` upstream files vs. `34,765` `nexus-router` files (`28,760` byte-identical, `4,753` changed, `115` upstream-only, `1,252` `nexus-router`-only).
+- **Upstream-only (`115`):** predominantly `.github/workflows/*.yml` relocated to `.github/upstream-workflows/` in `nexus-router`.
+- **Changed (`4,753`):** overwhelmingly translation/doc updates under `docs/i18n/*` (~70 files per locale).
+- **Core runtime content diffs (`open-sse`, `src/sse/handlers`, `src/lib`):** `0` EOL-only diffs and only **`6`** real content diffs (plus root `package.json`):
+  1. `open-sse/package.json`
+  2. `src/sse/handlers/chat/comboTargetKeyPolicy.ts`
+  3. `src/sse/handlers/chat/resolvedModelPolicy.ts`
+  4. `src/lib/db/apiKeyGroups.ts`
+  5. `src/lib/db/apiKeys.ts`
+  6. `src/lib/usage/callLogArtifacts.ts`
+- **`nexus-router`-only (`1,252`):** `open-sse/nexus/`, `HistoryTest/runs/*`, `src/app/api/nexus*`, ported 9Router/NEXUS dashboard pages, `benchmarks/nxr08_three_way_bench.mjs`, `src/nexusDualThemeContract.js`, and `src/nexusClientWireCompat.js`.
+
+### `third_party/upstream/9router` (pinned `42a5751f63e9`, `package.json` `0.6.13`)
+- **Tree counts:** `2,181` upstream files (`1` byte-identical, `22` path-colliding diffs including `package.json`, `README.md`, `LICENSE`, `CHANGELOG.md`, `next.config.mjs`, `eslint.config.mjs`, and `2,158` `9router`-only JS-layout paths reflecting OmniRoute's TS/ESM base in `nexus-router`).
+- **Already ported headless helpers:** `isOpenAiChatCompletionBody` (`00cc8025`) plus selector, OAuth PKCE S256, agent-runs, wallet, and `byApiKey` redaction baseline.
+- **Unported `v0.6.13` candidate items (audited read-only, not auto-copied to preserve zero-bloat core):**
+  - `open-sse/providers/registry/upstage.js` (Solar Mini 4.5 / Solar Pro 4)
+  - `open-sse/handlers/ttsProviders/deepgram.js` (Flux/Aura batch TTS)
+  - `open-sse/handlers/chatCore.js` (OpenCode 2.7.0 / reasoning pass-through deltas)
+  - Additional CLI tool setup presets noted in `CHANGELOG.md` (Mistral Vibe, Aider, Goose, Cursor Agent CLI, Zed)
+- Note: `open-sse/executors/ollama.js`, `open-sse/services/ollama.js`, and `open-sse/providers/registry/voyage.js` are absent at those paths in the pinned `third_party/upstream/9router` snapshot.
