@@ -1,0 +1,7 @@
+verdict: pass
+exit_code: 0
+duration_s: 0.721
+passed: 
+failed: 
+skipped: 
+summary: 43/43 test:nexus unit, HTTP, security & Route C core checks

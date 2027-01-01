@@ -1,0 +1,36 @@
+{
+  "area": "nexus-router",
+  "branch_or_pr": "main",
+  "commit": "aab5a52",
+  "date_utc": "2027-01-01T07:50:09.377945+00:00",
+  "duration_s": 0.721,
+  "exit_code": 0,
+  "files": {
+    "RUN.md": {
+      "bytes": 646,
+      "sha256": "ef94a2867bba4753b32da7606b78a95c14a99b269178639a4f2287ace843c2f4"
+    },
+    "command.txt": {
+      "bytes": 24,
+      "sha256": "ba9afb5b28e93d818fb8fbfe8c17a438753a9afebbe94b205594b12af0ea9060"
+    },
+    "environment.md": {
+      "bytes": 143,
+      "sha256": "146d4c5b0d78f7e5115e29268a263c5780e262fc7440658b01c9bc23a457b071"
+    },
+    "logs/output.log": {
+      "bytes": 6204,
+      "sha256": "40acb4b5d9e13bfb7d7bb8733a419772e2d8292f4708da5adc362393d6e06bcc"
+    },
+    "results/summary.txt": {
+      "bytes": 149,
+      "sha256": "3ecaa06a94f4e94ee3c71d6205e2dfcc0cb1a4e4f7ad07acde1598ee10bb949e"
+    }
+  },
+  "machine": "user-pc-windows",
+  "previous_manifest_sha256": null,
+  "previous_run_id": null,
+  "run_id": "2027-01-01_075009Z_nexus-router_aab5a52",
+  "schema": "nexus.history-test.manifest.v1",
+  "verdict": "pass"
+}

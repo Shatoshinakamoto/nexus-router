@@ -1,0 +1,2 @@
+run_id,date_utc,area,commit,branch_or_pr,machine,verdict,passed,failed,skipped,summary
+2027-01-01_075009Z_nexus-router_aab5a52,2027-01-01T07:50:09.377945+00:00,nexus-router,aab5a52,main,user-pc-windows,pass,,,,"43/43 test:nexus unit, HTTP, security & Route C core checks"
