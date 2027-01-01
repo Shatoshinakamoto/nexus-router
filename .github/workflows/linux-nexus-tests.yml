@@ -1,0 +1,51 @@
+name: linux-nexus-tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "open-sse/nexus/**"
+      - "tests/unit/nexus-*.test.mjs"
+      - "scripts/measure-headless-footprint.mjs"
+      - ".github/workflows/linux-nexus-tests.yml"
+  pull_request:
+    paths:
+      - "open-sse/nexus/**"
+      - "tests/unit/nexus-*.test.mjs"
+      - "scripts/measure-headless-footprint.mjs"
+      - ".github/workflows/linux-nexus-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  linux-headless-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify HistoryTest chain on Linux ext4
+        run: python3 scripts/history_test.py verify
+
+      - name: Run zero-dep nexus-router unit tests on Linux
+        run: npm run test:nexus
+
+      - name: Measure NXR-27 headless core footprint on Linux
+        run: node scripts/measure-headless-footprint.mjs | tee "$RUNNER_TEMP/linux-nxr27-footprint.json"
+
+      - name: Upload Linux footprint artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-nxr27-footprint
+          path: ${{ runner.temp }}/linux-nxr27-footprint.json
