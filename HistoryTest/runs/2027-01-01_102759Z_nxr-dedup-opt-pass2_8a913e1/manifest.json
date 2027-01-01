@@ -1,0 +1,36 @@
+{
+  "area": "nxr-dedup-opt-pass2",
+  "branch_or_pr": "main",
+  "commit": "8a913e1",
+  "date_utc": "2027-01-01T10:27:59.700092+00:00",
+  "duration_s": 0.48,
+  "exit_code": 0,
+  "files": {
+    "RUN.md": {
+      "bytes": 760,
+      "sha256": "83e35df35f3cda4d025e54d57c2c2dc91b433a3f9639ef25f6135ac27fd8c816"
+    },
+    "command.txt": {
+      "bytes": 785,
+      "sha256": "a1aa0ccb3296eabc5b465124df3a95d487525c12aa9148860bd45ba9c8b9d70a"
+    },
+    "environment.md": {
+      "bytes": 143,
+      "sha256": "146d4c5b0d78f7e5115e29268a263c5780e262fc7440658b01c9bc23a457b071"
+    },
+    "logs/output.log": {
+      "bytes": 5991,
+      "sha256": "0c86309df858e1432462a2a43b2271a3269e831d3b2907af4a5293da12d23371"
+    },
+    "results/summary.txt": {
+      "bytes": 208,
+      "sha256": "fca1e70555a4ed7f4a9ebeac874746cca407941567f113d1ef654f28db501c83"
+    }
+  },
+  "machine": "user-pc-windows",
+  "previous_manifest_sha256": "34647cc122bd541220a7979fc34a91cd212a5b953a0c74afd4b717ebf436a0e5",
+  "previous_run_id": "2027-01-01_094512Z_nxr-governor-opt2-12x_f76e290",
+  "run_id": "2027-01-01_102759Z_nxr-dedup-opt-pass2_8a913e1",
+  "schema": "nexus.history-test.manifest.v1",
+  "verdict": "pass"
+}

@@ -74,10 +74,12 @@ function cleanLicence(val) {
   return LICENCE_RE.test(t) ? t : "";
 }
 
-function pushRange(cur, val) {
+function pushRangeMut(cur, val) {
   if (typeof val !== "number" || !Number.isFinite(val) || val < 0) return cur;
   if (!cur) return { min: val, max: val };
-  return { min: Math.min(cur.min, val), max: Math.max(cur.max, val) };
+  if (val < cur.min) cur.min = val;
+  if (val > cur.max) cur.max = val;
+  return cur;
 }
 
 /**
@@ -114,11 +116,15 @@ export function deduplicateNexusCatalog(modelsPayload, opts = {}) {
   };
 
   const rawModels = Array.isArray(modelsPayload?.data) ? modelsPayload.data : [];
-  for (const row of rawModels) {
-    if (buckets.size >= MAX_CATALOG_MODELS && !buckets.has(stripNexusPrefix(row?.id || ""))) break;
+  for (let i = 0; i < rawModels.length; i++) {
+    const row = rawModels[i];
     const bare = stripNexusPrefix(row?.id || "");
-    if (!MODEL_ID_RE.test(bare)) continue;
-    const b = ensureBucket(bare);
+    let b = buckets.get(bare);
+    if (!b) {
+      if (buckets.size >= MAX_CATALOG_MODELS) break;
+      if (!MODEL_ID_RE.test(bare)) continue;
+      b = ensureBucket(bare);
+    }
 
     const p2p = row?.p2p && typeof row.p2p === "object" ? row.p2p : {};
     const peerId = typeof p2p.peer_id === "string" && PUBLIC_PEER_ID_RE.test(p2p.peer_id)
@@ -134,10 +140,12 @@ export function deduplicateNexusCatalog(modelsPayload, opts = {}) {
       b.explicitCount = 1;
     }
 
-    for (const t of Array.isArray(p2p.clusters) ? p2p.clusters : []) {
-      if (typeof t === "string" && TIER_RE.test(t)) b.tiers.add(t);
+    if (Array.isArray(p2p.clusters)) {
+      for (const t of p2p.clusters) {
+        if (typeof t === "string" && !b.tiers.has(t) && TIER_RE.test(t)) b.tiers.add(t);
+      }
     }
-    if (typeof p2p.tier === "string" && TIER_RE.test(p2p.tier)) b.tiers.add(p2p.tier);
+    if (typeof p2p.tier === "string" && !b.tiers.has(p2p.tier) && TIER_RE.test(p2p.tier)) b.tiers.add(p2p.tier);
 
     for (const e of Array.isArray(p2p.engines) ? p2p.engines : []) {
       if (typeof e === "string" && ENGINE_SET.has(e)) b.engines.add(e);
@@ -149,24 +157,29 @@ export function deduplicateNexusCatalog(modelsPayload, opts = {}) {
     }
     if (typeof p2p.trust === "string" && TRUST_LEVELS.has(p2p.trust)) b.trustLevels.add(p2p.trust);
 
-    b.priceRange = pushRange(b.priceRange, p2p.price_micro_usd);
+    b.priceRange = pushRangeMut(b.priceRange, p2p.price_micro_usd);
     if (p2p.price_micro_usd_range && typeof p2p.price_micro_usd_range === "object") {
-      b.priceRange = pushRange(b.priceRange, p2p.price_micro_usd_range.min);
-      b.priceRange = pushRange(b.priceRange, p2p.price_micro_usd_range.max);
+      b.priceRange = pushRangeMut(b.priceRange, p2p.price_micro_usd_range.min);
+      b.priceRange = pushRangeMut(b.priceRange, p2p.price_micro_usd_range.max);
     }
-    b.scoreRange = pushRange(b.scoreRange, p2p.score);
+    b.scoreRange = pushRangeMut(b.scoreRange, p2p.score);
     if (p2p.score_range && typeof p2p.score_range === "object") {
-      b.scoreRange = pushRange(b.scoreRange, p2p.score_range.min);
-      b.scoreRange = pushRange(b.scoreRange, p2p.score_range.max);
+      b.scoreRange = pushRangeMut(b.scoreRange, p2p.score_range.min);
+      b.scoreRange = pushRangeMut(b.scoreRange, p2p.score_range.max);
     }
-    const lic = cleanLicence(p2p.licence || p2p.license || "");
-    if (lic) b.licences.add(lic);
+    const rawLic = p2p.licence || p2p.license;
+    if (typeof rawLic === "string" && rawLic.length > 0 && !b.licences.has(rawLic)) {
+      const lic = cleanLicence(rawLic);
+      if (lic) b.licences.add(lic);
+    }
     if (p2p.embeddings === true) b.embeddings = true;
   }
 
   // Enrich with peer capability rows when available.
   const peerRows = Array.isArray(opts.peersPayload?.data) ? opts.peersPayload.data : [];
-  for (const peer of peerRows.slice(0, MAX_PEERS_PER_MODEL)) {
+  const peerCap = peerRows.length < MAX_PEERS_PER_MODEL ? peerRows.length : MAX_PEERS_PER_MODEL;
+  for (let i = 0; i < peerCap; i++) {
+    const peer = peerRows[i];
     const pid = typeof peer?.peer_id === "string" && PUBLIC_PEER_ID_RE.test(peer.peer_id) ? peer.peer_id : "";
     if (!pid) continue;
     for (const m of Array.isArray(peer?.models) ? peer.models : []) {
@@ -175,11 +188,11 @@ export function deduplicateNexusCatalog(modelsPayload, opts = {}) {
       if (!b || b.peerIds.size >= MAX_PEERS_PER_MODEL) continue;
       b.peerIds.add(pid);
       if (blocked.has(pid)) b.blockedIds.add(pid);
-      if (typeof peer.tier === "string" && TIER_RE.test(peer.tier)) b.tiers.add(peer.tier);
+      if (typeof peer.tier === "string" && !b.tiers.has(peer.tier) && TIER_RE.test(peer.tier)) b.tiers.add(peer.tier);
       if (typeof peer.engine === "string" && ENGINE_SET.has(peer.engine)) b.engines.add(peer.engine);
       if (typeof peer.trust === "string" && TRUST_LEVELS.has(peer.trust)) b.trustLevels.add(peer.trust);
-      b.priceRange = pushRange(b.priceRange, peer.price_micro_usd);
-      b.scoreRange = pushRange(b.scoreRange, peer.score);
+      b.priceRange = pushRangeMut(b.priceRange, peer.price_micro_usd);
+      b.scoreRange = pushRangeMut(b.scoreRange, peer.score);
     }
   }
 
@@ -194,7 +207,10 @@ export function deduplicateNexusCatalog(modelsPayload, opts = {}) {
     });
   }
 
-  for (const c of (Array.isArray(opts.combosPayload?.data) ? opts.combosPayload.data : []).slice(0, MAX_COMBOS)) {
+  const comboRows = Array.isArray(opts.combosPayload?.data) ? opts.combosPayload.data : [];
+  const comboCap = comboRows.length < MAX_COMBOS ? comboRows.length : MAX_COMBOS;
+  for (let i = 0; i < comboCap; i++) {
+    const c = comboRows[i];
     const cid = typeof c?.id === "string" ? stripNexusPrefix(c.id) : "";
     if (!COMBO_ID_RE.test(cid)) continue;
     out.push({

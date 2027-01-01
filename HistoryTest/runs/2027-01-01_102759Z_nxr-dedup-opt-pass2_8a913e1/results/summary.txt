@@ -1,0 +1,7 @@
+verdict: pass
+exit_code: 0
+duration_s: 0.480
+passed: 44
+failed: 0
+skipped: 0
+summary: Avoids repeated MODEL_ID_RE/TIER_RE/LICENCE_RE checks & array slices (10k rows: 219.75 ms -> 142.47 ms); 44/44 unit tests
