@@ -18,3 +18,4 @@ export * from "./nexusAbuseLimiter.js";
 export * from "./nexusOpsMetrics.js";
 export * from "./nexusUpstreamSyncV3858.js";
 export * from "./nexusWaitDagPhysicsGui.js";
+export * from "./nexusWaveN3Governance.js";
