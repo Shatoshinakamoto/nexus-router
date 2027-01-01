@@ -37,3 +37,4 @@ docs/diagrams/quick-start-steps.svg linguist-generated=true
 skills/*/references/** linguist-generated=true
 # Translation state (source/target/section hashes written by scripts/i18n/run-translation.mjs).
 .i18n-state.json linguist-generated=true
+HistoryTest/** text eol=lf

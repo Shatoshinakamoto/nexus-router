@@ -61,6 +61,22 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def _sha256_legacy_crlf(path: Path) -> str:
+    """Legacy Windows pre-LF-fix fallback: exact CRLF bytes matching Git LF checkout."""
+    raw = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _matches_hash(path: Path, expected: str | None) -> tuple[bool, bool]:
+    if not expected:
+        return False, False
+    if _sha256_file(path) == expected:
+        return True, False
+    if path.suffix.lower() in (".md", ".txt", ".log", ".json", ".csv") and _sha256_legacy_crlf(path) == expected:
+        return True, True
+    return False, False
+
+
 def _scrub(text: str) -> str:
     return SECRET_SCRUB_RE.sub("[REDACTED]", text)
 
@@ -79,7 +95,7 @@ def _previous_link(ht_dir: Path) -> tuple[str | None, str | None]:
     idx = ht_dir / "INDEX.csv"
     if not idx.is_file():
         return None, None
-    rows = list(csv.DictReader(idx.open(encoding="utf-8")))
+    rows = list(csv.DictReader(idx.open(encoding="utf-8", newline="\n")))
     if not rows:
         return None, None
     last_id = rows[-1]["run_id"]
@@ -143,7 +159,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     verdict = "pass" if proc.returncode == 0 else "fail"
     passed, failed, skipped = _parse_unittest_counts(raw_out)
 
-    (run_dir / "command.txt").write_text(" ".join(cmd) + "\n", encoding="utf-8")
+    (run_dir / "command.txt").write_text(" ".join(cmd) + "\n", encoding="utf-8", newline="\n")
     (run_dir / "environment.md").write_text(
         "\n".join(
             [
@@ -158,7 +174,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         ),
         encoding="utf-8",
     )
-    (run_dir / "logs" / "output.log").write_text(raw_out, encoding="utf-8")
+    (run_dir / "logs" / "output.log").write_text(raw_out, encoding="utf-8", newline="\n")
     summary_lines = [
         f"verdict: {verdict}",
         f"exit_code: {proc.returncode}",
@@ -168,7 +184,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         f"skipped: {skipped}",
         f"summary: {args.summary}",
     ]
-    (run_dir / "results" / "summary.txt").write_text("\n".join(summary_lines) + "\n", encoding="utf-8")
+    (run_dir / "results" / "summary.txt").write_text("\n".join(summary_lines) + "\n", encoding="utf-8", newline="\n")
     (run_dir / "RUN.md").write_text(
         "\n".join(
             [
@@ -218,7 +234,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "previous_manifest_sha256": prev_sha,
         "files": files,
     }
-    (run_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    (run_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
 
     idx = ht_dir / "INDEX.csv"
     write_header = not idx.is_file()
@@ -239,9 +255,11 @@ def cmd_verify(args: argparse.Namespace) -> int:
     if not idx.is_file():
         print("FAIL: missing HistoryTest/INDEX.csv", file=sys.stderr)
         return 1
-    rows = list(csv.DictReader(idx.open(encoding="utf-8")))
+    rows = list(csv.DictReader(idx.open(encoding="utf-8", newline="\n")))
     prev_id: str | None = None
     prev_sha: str | None = None
+    prev_mpath: Path | None = None
+    legacy_crlf_hits = 0
     errors: list[str] = []
     for row in rows:
         rid = row["run_id"]
@@ -251,7 +269,11 @@ def cmd_verify(args: argparse.Namespace) -> int:
             errors.append(f"{rid}: missing manifest.json")
             continue
         m = json.loads(mpath.read_text(encoding="utf-8"))
-        if m.get("previous_run_id") != prev_id or m.get("previous_manifest_sha256") != prev_sha:
+        prev_ok = (m.get("previous_run_id") == prev_id) and (
+            m.get("previous_manifest_sha256") == prev_sha
+            or (prev_mpath is not None and _matches_hash(prev_mpath, m.get("previous_manifest_sha256"))[0])
+        )
+        if not prev_ok:
             errors.append(f"{rid}: chain link mismatch (expected prev={prev_id!r})")
         recorded = set(m.get("files", {}).keys())
         actual_files = {
@@ -266,16 +288,21 @@ def cmd_verify(args: argparse.Namespace) -> int:
             if not fpath.is_relative_to(run_dir.resolve()) or not fpath.is_file():
                 errors.append(f"{rid}: bad file entry {rel}")
                 continue
-            if _sha256_file(fpath) != meta.get("sha256"):
+            ok_h, used_legacy = _matches_hash(fpath, meta.get("sha256"))
+            if not ok_h:
                 errors.append(f"{rid}: sha256 mismatch on {rel}")
+            elif used_legacy:
+                legacy_crlf_hits += 1
         prev_id = rid
         prev_sha = _sha256_file(mpath)
+        prev_mpath = mpath
 
     if errors:
         for e in errors:
             print(f"FAIL: {e}", file=sys.stderr)
         return 1
-    print(f"OK: verified {len(rows)} run(s), chain intact")
+    note = f" ({legacy_crlf_hits} legacy CRLF->LF file(s))" if legacy_crlf_hits else ""
+    print(f"OK: verified {len(rows)} run(s), chain intact{note}")
     return 0
 
 
