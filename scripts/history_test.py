@@ -106,17 +106,29 @@ def _previous_link(ht_dir: Path) -> tuple[str | None, str | None]:
 
 
 def _parse_unittest_counts(output: str) -> tuple[str, str, str]:
+    """Parse pass/fail/skip counts from unittest, node --test, or JSON harness output."""
     ran = re.search(r"Ran\s+(\d+)\s+tests?", output)
-    if not ran:
-        return "", "", ""
-    total = int(ran.group(1))
-    fail_m = re.search(r"failures=(\d+)", output)
-    err_m = re.search(r"errors=(\d+)", output)
-    skip_m = re.search(r"skipped=(\d+)", output)
-    failed = (int(fail_m.group(1)) if fail_m else 0) + (int(err_m.group(1)) if err_m else 0)
-    skipped = int(skip_m.group(1)) if skip_m else 0
-    passed = max(0, total - failed - skipped)
-    return str(passed), str(failed), str(skipped)
+    if ran:
+        total = int(ran.group(1))
+        fail_m = re.search(r"failures=(\d+)", output)
+        err_m = re.search(r"errors=(\d+)", output)
+        skip_m = re.search(r"skipped=(\d+)", output)
+        failed = (int(fail_m.group(1)) if fail_m else 0) + (int(err_m.group(1)) if err_m else 0)
+        skipped = int(skip_m.group(1)) if skip_m else 0
+        return str(max(0, total - failed - skipped)), str(failed), str(skipped)
+    # node --test TAP/spec summary
+    np_m = re.search(r"[#ℹ]\s*pass\s+(\d+)", output)
+    nf_m = re.search(r"[#ℹ]\s*fail\s+(\d+)", output)
+    ns_m = re.search(r"[#ℹ]\s*skipped\s+(\d+)", output)
+    if np_m and nf_m:
+        return np_m.group(1), nf_m.group(1), (ns_m.group(1) if ns_m else "0")
+    # JSON corpus/replay harness summary
+    jp = re.search(r'"(?:repos_passed|targets_live_pass)"\s*:\s*(\d+)', output)
+    jf = re.search(r'"(?:repos_failed|targets_fail)"\s*:\s*(\d+)', output)
+    js = re.search(r'"(?:repos_skipped|targets_syntax_only)"\s*:\s*(\d+)', output)
+    if jp and jf:
+        return jp.group(1), jf.group(1), (js.group(1) if js else "0")
+    return "", "", ""
 
 
 def cmd_run(args: argparse.Namespace) -> int:
