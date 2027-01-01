@@ -1,0 +1,36 @@
+{
+  "area": "nxr-governor-opt-clean",
+  "branch_or_pr": "main",
+  "commit": "f76e290",
+  "date_utc": "2027-01-01T09:42:17.934866+00:00",
+  "duration_s": 0.639,
+  "exit_code": 0,
+  "files": {
+    "RUN.md": {
+      "bytes": 736,
+      "sha256": "a758fe397f891b2f571484954d65464f09d31346cf534579aaa27f8cecda05df"
+    },
+    "command.txt": {
+      "bytes": 60,
+      "sha256": "ed6bff12c1868338609f6189f995c344eca8eaf1cec7581f6c3870590512a4e4"
+    },
+    "environment.md": {
+      "bytes": 143,
+      "sha256": "146d4c5b0d78f7e5115e29268a263c5780e262fc7440658b01c9bc23a457b071"
+    },
+    "logs/output.log": {
+      "bytes": 112,
+      "sha256": "53470b3f4033dc815e8ab0e460fca6a1e009851b00a4ee2d000623bd23c6c61a"
+    },
+    "results/summary.txt": {
+      "bytes": 200,
+      "sha256": "60ef8f7626fea9f1f732da58a97f0ba4a1243a323d269e190499f9fe155b2972"
+    }
+  },
+  "machine": "user-pc-windows",
+  "previous_manifest_sha256": "b4ea5fa6ee351cf35267b39937362111e89000b92fbc575eaaf23da0fe86069a",
+  "previous_run_id": "2027-01-01_094010Z_nxr-governor-opt_f76e290",
+  "run_id": "2027-01-01_094217Z_nxr-governor-opt-clean_f76e290",
+  "schema": "nexus.history-test.manifest.v1",
+  "verdict": "pass"
+}

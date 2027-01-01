@@ -1,0 +1,7 @@
+verdict: pass
+exit_code: 0
+duration_s: 0.639
+passed: 
+failed: 
+skipped: 
+summary: Hoisted WS_HAS_RUN_RE/WS_RUN_RE + slice(0,240)-first in sliceDiagnosticsTopK; uncontested replay vs 354.4 ms baseline

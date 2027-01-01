@@ -1,0 +1,7 @@
+verdict: pass
+exit_code: 0
+duration_s: 0.889
+passed: 
+failed: 
+skipped: 
+summary: Slice-first + hoisted WS_RUN_RE in nexusRouteCGovernor.js (BEFORE: 354.4ms slice / 1933 RPS / p50 0.476ms / p95 0.762ms)

@@ -1,3 +1,6 @@
 run_id,date_utc,area,commit,branch_or_pr,machine,verdict,passed,failed,skipped,summary
 2027-01-01_075009Z_nexus-router_aab5a52,2027-01-01T07:50:09.377945+00:00,nexus-router,aab5a52,main,user-pc-windows,pass,,,,"43/43 test:nexus unit, HTTP, security & Route C core checks"
 2027-01-01_082949Z_nxr27-footprint_ebf88b7,2027-01-01T08:29:49.635849+00:00,nxr27-footprint,ebf88b7,main,user-pc-windows,pass,,,,"Measured open-sse/nexus disk size, cold/warm ESM import ms, idle RSS/heapUsed; full UI standalone marked UNMEASURED (LLM: Antigravity/Gemini)"
+2027-01-01_094010Z_nxr-governor-opt_f76e290,2027-01-01T09:40:10.100044+00:00,nxr-governor-opt,f76e290,main,user-pc-windows,pass,,,,Slice-first + hoisted WS_RUN_RE in nexusRouteCGovernor.js (BEFORE: 354.4ms slice / 1933 RPS / p50 0.476ms / p95 0.762ms)
+2027-01-01_094217Z_nxr-governor-opt-clean_f76e290,2027-01-01T09:42:17.934866+00:00,nxr-governor-opt-clean,f76e290,main,user-pc-windows,pass,,,,"Hoisted WS_HAS_RUN_RE/WS_RUN_RE + slice(0,240)-first in sliceDiagnosticsTopK; uncontested replay vs 354.4 ms baseline"
+2027-01-01_094512Z_nxr-governor-opt2-12x_f76e290,2027-01-01T09:45:12.331782+00:00,nxr-governor-opt2-12x,f76e290,main,user-pc-windows,pass,,,,"Adds bounded seenRaw Set fast-skip + single-pass WS_RUN_RE + slice(0,240)-first in sliceDiagnosticsTopK; uncontested bench"
