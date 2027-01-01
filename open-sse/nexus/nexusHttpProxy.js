@@ -41,6 +41,7 @@ import {
 import { createOpsMetricsCollector, formatPrometheusMetrics } from "./nexusOpsMetrics.js";
 import { evaluatePhysicsTelemetry as ePhys, planWaitDag } from "./nexusWaitDagPhysicsGui.js";
 import { buildRedactedReproCapsule as rCap, evaluateFleetResidencyAndHhi as eRes, evaluateOpenLifeSafetyCard as eOl } from "./nexusWaveN3Governance.js";
+import { handleF9a33dfUpstream as f9 } from "../../src/lib/nexus/sseUpstreamGuards.mjs";
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_PLAN_BODY_BYTES = 16 * 1024;
@@ -709,6 +710,7 @@ export function createNexusRouterServer(opts) {
           respHeaders["X-Nexus-Wait-Session"] = waitHdr.waitSession;
           respHeaders["X-Nexus-Non-Interrupting"] = "1";
         }
+        if (await f9(opts, res, upstream, contentType, respHeaders, p, req.headers)) return;
         if (contentType.toLowerCase().includes("text/event-stream") && upstream.body) {
           respHeaders["Cache-Control"] = "no-cache";
           res.writeHead(upstream.status, respHeaders);
