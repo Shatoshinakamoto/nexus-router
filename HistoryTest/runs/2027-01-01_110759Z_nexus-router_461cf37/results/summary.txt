@@ -1,0 +1,7 @@
+verdict: pass
+exit_code: 0
+duration_s: 0.811
+passed: 52
+failed: 0
+skipped: 0
+summary: 52/52 nexus unit tests passing

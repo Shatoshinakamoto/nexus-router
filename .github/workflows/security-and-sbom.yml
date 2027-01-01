@@ -1,0 +1,60 @@
+name: Security & SBOM Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  nexus-security-and-sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run headless nexus unit tests
+        run: npm run test:nexus
+
+      - name: Verify open-sse/nexus zero-heavy-dep invariant & generate CycloneDX-lite manifest
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("packages/nexus-router-core/package.json", "utf8"));
+            const deps = Object.keys(pkg.dependencies || {});
+            if (deps.length !== 0) {
+              throw new Error("nexus-router-core must have 0 runtime dependencies, found: " + deps.join(", "));
+            }
+            const rootPkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const sbom = {
+              bomFormat: "CycloneDX",
+              specVersion: "1.5",
+              version: 1,
+              metadata: {
+                component: {
+                  name: rootPkg.name,
+                  version: rootPkg.version,
+                  license: "MIT",
+                },
+              },
+              components: Object.entries(rootPkg.dependencies || {}).map(([name, version]) => ({
+                type: "library",
+                name,
+                version: String(version),
+              })),
+            };
+            fs.mkdirSync("artifacts", { recursive: true });
+            fs.writeFileSync("artifacts/sbom-cyclonedx-lite.json", JSON.stringify(sbom, null, 2));
+            console.log("Generated CycloneDX-lite manifest with", sbom.components.length, "components");
+          '
+
+      - name: Upload CycloneDX-lite SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-cyclonedx-lite
+          path: artifacts/sbom-cyclonedx-lite.json

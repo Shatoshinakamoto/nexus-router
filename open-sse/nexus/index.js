@@ -13,3 +13,6 @@ export * from "./nexusLoadBalancer.js";
 export * from "./nexusSelfCost.js";
 export * from "./nexusFairEconomics.js";
 export * from "./nexusRouteCGovernor.js";
+export * from "./nexusUpstreamCompat.js";
+export * from "./nexusAbuseLimiter.js";
+export * from "./nexusOpsMetrics.js";

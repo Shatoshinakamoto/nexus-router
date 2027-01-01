@@ -1,0 +1,84 @@
+✔ NXR-35: NexusAbuseLimiter enforces RPS, token budget, bounded LRU, and anomaly callback (2.4286ms)
+✔ NXR-35: createNexusHttpProxy returns 429 with Retry-After when abuseLimiter triggers (75.8425ms)
+✔ HWOPT-19: open-sse/nexus core stays free of UI, browser, and heavy SDK dependencies (58.4522ms)
+✔ NXR-26: packages/nexus-router-core has zero heavy deps and stays under 250 KiB (107.1294ms)
+✔ computeUnitCostPer1M matches Whitepaper v6.0 RTX 4090 worked cases (1.6377ms)
+✔ checkEconomicCorridor accepts fair cost-plus corridor and blocks greed/bankruptcy/lockouts (1.1803ms)
+✔ simulateEcosystemTrajectory flags healthy growth, greed death spiral, and bankruptcy spiral (0.4656ms)
+✔ computeConcentrationHHI detects competitive vs concentrated meshes (0.3764ms)
+✔ rejects invalid economic inputs fail-closed (0.7084ms)
+✔ NXR-20: computeUnitCostPer1M scales compute cost by Dory 2.0 loop count k (0.3432ms)
+✔ classifyNetworkTier separates 300/30 consumer, 1G fiber, and 10G datacenter (2.4553ms)
+✔ estimateTransferSeconds contrasts 2 GB delta vs 510 GB monolithic transfers (0.4321ms)
+✔ updateEwmaLatency validates bounds and smooths latency samples (0.3983ms)
+✔ checkQueueStability enforces Little's Law and flags saturation knee at rho >= 0.8 (0.4652ms)
+✔ pickPowerOfTwo skips saturated, blocked, and pickle peers and picks lower effective load (0.6436ms)
+✔ NXR-20: M/G/1 Pollaczek-Khinchine, KV migration break-even & rANS cost gate (Whitepaper v7.0) (0.5643ms)
+✔ NXR-21: Video 33 FerrousLLM spill-mode penalties, OS RAM floor & Ollama Windows use_mmap hint (0.4069ms)
+✔ NXR-36: drain controller, Prometheus metrics, and atomic config reloader (37.4013ms)
+✔ NXR-36: /v1/nexus/metrics is auth-gated and returns Prometheus text (66.1997ms)
+✔ NXR-22: range combo excludes os_paged_spill and enforces min_free_os_ram_mib (FLM-04) (3.0741ms)
+✔ NXR-24: sliceDiagnosticsTopK deduplicates noisy errors and enforces top-K cap (1.5337ms)
+✔ NXR-24: estimateLoopTokenCost, daemonRamBudgetMiB & selectTsChecker (0.4912ms)
+✔ NXR-28: POST /v1/nexus/route-c/governor enforces auth, 16 KiB cap, and valid payloads (92.7548ms)
+▶ NXR-02: security baseline & 9router selector port
+  ✔ usageAnalytics and usageStats do not expose raw API keys in byApiKey buckets (3.149ms)
+  ✔ package.json keeps CVE-2026-119375 SQLite fixes (1.748ms)
+  ✔ parses selectors safely and blocks header injection / insecure remote HTTP (1.9215ms)
+✔ NXR-02: security baseline & 9router selector port (8.4268ms)
+▶ NXR-03: deduplicated catalog & generalized routes
+  ✔ collapses 50 peers serving 1 model into a single catalog row with accurate counts and ranges (3.0005ms)
+✔ NXR-03: deduplicated catalog & generalized routes (3.2687ms)
+▶ NXR-04: range-based combo builder & fallback
+  ✔ filters by tier, free-only price cap, score floor, and trust level (0.7752ms)
+✔ NXR-04: range-based combo builder & fallback (0.9803ms)
+▶ NXR-06: tenant-scoped peer moderation & NXR-05 header
+  ✔ persists atomically, isolates tenants, caps X-P2P-Exclude-Peers to 64 hashed IDs, and guards admin quarantine (159.4037ms)
+✔ NXR-06: tenant-scoped peer moderation & NXR-05 header (159.7508ms)
+▶ NXR-07: loopback HTTP proxy, non-loopback auth refusal & client presets
+  ✔ refuses non-loopback bind without apiKey (CWE-306) (1.1702ms)
+  ✔ deduplicates /v1/models, enforces auth, applies peer block & X-P2P-Exclude-Peers, and serves presets (82.3501ms)
+✔ NXR-07: loopback HTTP proxy, non-loopback auth refusal & client presets (84.1834ms)
+▶ NXR-08: OmniRoute + 9Router + NEXUS visual dashboard parity
+  ✔ keeps all 57 OmniRoute pages plus 4 NEXUS/9Router pages (61 total) with safe rendering (14.5175ms)
+✔ NXR-08: OmniRoute + 9Router + NEXUS visual dashboard parity (14.8931ms)
+▶ NXR-09: Signed manifest verification and off-hours burst alerts
+  ✔ verifies detached Ed25519 pack manifests and rejects tampered bytes (7.0003ms)
+  ✔ triggers lower burst threshold during UTC holidays/off-hours and serves HTTP routes (15.67ms)
+✔ NXR-09: Signed manifest verification and off-hours burst alerts (23.1271ms)
+▶ NXR-10: Dual-loop routing presets and eval-cache keys
+  ✔ exposes inner-loop/architect/hybrid presets and isolates tenant eval-cache keys (0.2654ms)
+✔ NXR-10: Dual-loop routing presets and eval-cache keys (0.3626ms)
+▶ NXR-11: Cross-model hostile review presets, budget header & SmolSwarm roles
+  ✔ blocks same-family self-grading and enforces bounded run budget headers (0.3441ms)
+✔ NXR-11: Cross-model hostile review presets, budget header & SmolSwarm roles (0.4143ms)
+▶ NXR-12: Dory 2.0 loop-count k-pool isolation & Möbius impedance
+  ✔ isolates loop k in 1..4 and maps normalized fetch/compute ratio onto unit disk (0.2489ms)
+✔ NXR-12: Dory 2.0 loop-count k-pool isolation & Möbius impedance (0.3422ms)
+▶ NXR-15: Black-Hole Whitepaper v3 planning HTTP routes
+  ✔ enforces auth, 16 KiB body cap, RS(8,4)/roofline estimation, 300/30 load-balance plan, and 400 on bad input (24.8324ms)
+✔ NXR-15: Black-Hole Whitepaper v3 planning HTTP routes (25.2288ms)
+▶ NXR-19: Whitepaper v5/v6 self-cost & fair-economics HTTP routes
+  ✔ enforces auth, 16 KiB cap, stock/flow self-cost + MTTDL, corridor/HHI/trajectory, and 400 on bad input (16.9879ms)
+✔ NXR-19: Whitepaper v5/v6 self-cost & fair-economics HTTP routes (17.3529ms)
+✔ 1000-peer 510 GB RS(8,4) separates stock [GB] and flow [GB/day] with P2PB1 32 B/chunk and yields a net win (2.7102ms)
+✔ globalIndexGB, ledgerGrowthGBPerPeerDay, originCopies, horizonDays, and lazy alpha flow through honestly (0.3185ms)
+✔ 2-peer 1 GB model honestly reports small-model/small-fleet warnings and stock/cumulative losses (0.5239ms)
+✔ high daily churn (0.50) flags high_churn warning and threshold boundary at 0.25 (0.3339ms)
+✔ deltasCount and deltaGB scale monolithicGB, rsShardGB, and originGB consistently (0.2505ms)
+✔ estimateMTTDL distinguishes transient offline churn (FAIL) from permanent loss (PASS) (0.3548ms)
+✔ rejects invalid, non-finite, and out-of-range inputs with RangeError (1.579ms)
+✔ RS(8,4) matches Black-Hole Whitepaper v2 worked example (1.3145ms)
+✔ roofline classifies decode memory-bound vs prefill compute-bound (0.4006ms)
+✔ energy estimator and peer ranker respect exclusions and pickle refusal (0.5279ms)
+✔ clampPageValue & parseBoundedPagination cap huge limit/offset (OmniRoute b4944bf5) (1.5594ms)
+✔ normalizeOllamaThinkingMessage moves assistant thinking -> reasoning_content without mutating (OmniRoute 97eced89) (1.4382ms)
+✔ isOpenAiChatCompletionBody detects OpenAI replies from Ollama-compatible endpoints (9router 00cc8025) (0.2604ms)
+ℹ tests 52
+ℹ suites 12
+ℹ pass 52
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 736.8012

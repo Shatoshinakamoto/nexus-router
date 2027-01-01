@@ -1,0 +1,19 @@
+{
+  "name": "nexus-router-core",
+  "version": "3.8.57",
+  "description": "Zero-heavy-dependency headless core for NEXUS Router (open-sse/nexus).",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "package.json"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {}
+}

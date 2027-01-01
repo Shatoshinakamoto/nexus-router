@@ -37,6 +37,7 @@ import {
   simulateEcosystemTrajectory,
   computeConcentrationHHI,
 } from "./nexusFairEconomics.js";
+import { createOpsMetricsCollector, formatPrometheusMetrics } from "./nexusOpsMetrics.js";
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_PLAN_BODY_BYTES = 16 * 1024;
@@ -143,6 +144,8 @@ export function createNexusRouterServer(opts) {
   const gatewayApiKey = opts.gatewayApiKey || "";
   const moderation = opts.moderationStore || new PeerModerationStore();
   const burstMonitor = opts.burstMonitor || new OffHoursBurstMonitor();
+  const abuseLimiter = opts.abuseLimiter || null;
+  const opsMetrics = opts.opsMetrics || createOpsMetricsCollector();
   const doFetch = opts.fetchImpl || fetch;
 
   const upstreamHeaders = (extra = {}) => {
@@ -201,7 +204,37 @@ export function createNexusRouterServer(opts) {
       }
       // Tenant ID is derived by SHA-256 prefix (never storing raw API keys, CWE-532 / CWE-639).
       const tenant = hashTenant(callerToken);
+      opsMetrics.incRequests();
       burstMonitor.record(tenant, p);
+
+      if (abuseLimiter) {
+        const limitVerdict = abuseLimiter.checkRequest({ key: callerToken || tenant });
+        if (!limitVerdict.allowed) {
+          opsMetrics.incRateLimited();
+          const body = JSON.stringify({
+            error: { message: "rate limit exceeded", code: "rate_limited", reason: limitVerdict.reason },
+          });
+          res.writeHead(429, {
+            "Content-Type": "application/json",
+            "Content-Length": Buffer.byteLength(body),
+            "Retry-After": String(limitVerdict.retryAfterSeconds),
+            "X-Content-Type-Options": "nosniff",
+          });
+          res.end(body);
+          return;
+        }
+      }
+
+      if (m === "GET" && p === "/v1/nexus/metrics") {
+        const metricsText = formatPrometheusMetrics(opsMetrics.snapshot());
+        res.writeHead(200, {
+          "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
+          "Content-Length": Buffer.byteLength(metricsText),
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.end(metricsText);
+        return;
+      }
 
       if (m === "GET" && p === "/v1/security/alerts") {
         return sendJson(res, 200, { ok: true, alerts: burstMonitor.recentAlerts(tenant) });

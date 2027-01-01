@@ -1,0 +1,36 @@
+{
+  "area": "nexus-router",
+  "branch_or_pr": "main",
+  "commit": "461cf37",
+  "date_utc": "2027-01-01T11:07:59.133375+00:00",
+  "duration_s": 0.811,
+  "exit_code": 0,
+  "files": {
+    "RUN.md": {
+      "bytes": 667,
+      "sha256": "9f080e590384c78c68eb8717eef5692262f69b027dce4fd6afe3f85bf10c4856"
+    },
+    "command.txt": {
+      "bytes": 40,
+      "sha256": "6d1ef2ce8bdc4949f271bda66aebe5e946f18768386a0680c74c5430845e488b"
+    },
+    "environment.md": {
+      "bytes": 143,
+      "sha256": "146d4c5b0d78f7e5115e29268a263c5780e262fc7440658b01c9bc23a457b071"
+    },
+    "logs/output.log": {
+      "bytes": 6811,
+      "sha256": "a9b7ac3e4ab48199dd578c33bd722a7b64663817826346df68b3071b4c89c60f"
+    },
+    "results/summary.txt": {
+      "bytes": 117,
+      "sha256": "5eefe5478efb3dd26a035fb38c5d1bb587e4f9f887f9abbaf23d374a3af6b515"
+    }
+  },
+  "machine": "user-pc-windows",
+  "previous_manifest_sha256": "37213094af0a4fc8a812067f8d556612b475a744fd6ea058cb524505a01d7a99",
+  "previous_run_id": "2027-01-01_102759Z_nxr-dedup-opt-pass2_8a913e1",
+  "run_id": "2027-01-01_110759Z_nexus-router_461cf37",
+  "schema": "nexus.history-test.manifest.v1",
+  "verdict": "pass"
+}
