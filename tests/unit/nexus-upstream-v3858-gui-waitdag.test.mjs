@@ -35,7 +35,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const routerRoot = path.resolve(here, "../..");
 const contractsPath = path.resolve(
   routerRoot,
-  "../../docs/standards/fixtures/cross-language-contracts-v1.json"
+  "tests/fixtures/cross-language-contracts-v1.json"
 );
 const contracts = JSON.parse(fs.readFileSync(contractsPath, "utf8"));
 
