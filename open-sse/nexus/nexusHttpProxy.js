@@ -39,6 +39,8 @@ import {
   computeConcentrationHHI,
 } from "./nexusFairEconomics.js";
 import { createOpsMetricsCollector, formatPrometheusMetrics } from "./nexusOpsMetrics.js";
+import { evaluatePhysicsTelemetry as ePhys, planWaitDag } from "./nexusWaitDagPhysicsGui.js";
+import { buildRedactedReproCapsule as rCap, evaluateFleetResidencyAndHhi as eRes, evaluateOpenLifeSafetyCard as eOl } from "./nexusWaveN3Governance.js";
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_PLAN_BODY_BYTES = 16 * 1024;
@@ -472,6 +474,29 @@ export function createNexusRouterServer(opts) {
           });
         }
         return sendJson(res, 200, out);
+      }
+
+      if (m === "POST" && (p === "/v1/nexus/wait-dag/plan" || p === "/v1/nexus/telemetry/physics" || p === "/v1/nexus/governance/evaluate")) {
+        const bad = (message) => sendJson(res, 400, { error: { message, code: "bad_request" } });
+        const ps = await readJsonObject(req, MAX_PLAN_BODY_BYTES);
+        if (!ps.ok) return bad(ps.error);
+        const b = ps.body;
+        try {
+          if (p.endsWith("n")) {
+            const r = planWaitDag(Object.hasOwn(b, "wait_state") ? b.wait_state : b, b);
+            return sendJson(res, r.ok ? 200 : 400, r);
+          }
+          if (p.endsWith("s")) {
+            const t = ePhys(b), s = t.load_shed_429 ? 429 : 200;
+            if (s === 429) res.setHeader("Retry-After", String(t.retry_after_seconds || 1));
+            return sendJson(res, s, { ok: s === 200, telemetry: t });
+          }
+          const g = b.mode === "repro_capsule" ? rCap(b.payload ?? b.event ?? b) : b.mode === "openlife" ? eOl(b.payload ?? b.state ?? b) : b.mode === "residency_hhi" ? eRes(b.policy ?? b.payload ?? b, b.candidates ?? b.payload?.candidates) : null;
+          return g ? sendJson(res, 200, { ok: true, mode: b.mode, result: g }) : bad("invalid mode");
+        } catch (err) {
+          if (err instanceof RangeError || err instanceof TypeError) return bad(err.message);
+          throw err;
+        }
       }
 
       if (m === "GET" && p === "/v1/presets") {
