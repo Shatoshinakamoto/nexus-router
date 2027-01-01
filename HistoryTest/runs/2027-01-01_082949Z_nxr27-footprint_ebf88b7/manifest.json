@@ -1,0 +1,36 @@
+{
+  "area": "nxr27-footprint",
+  "branch_or_pr": "main",
+  "commit": "ebf88b7",
+  "date_utc": "2027-01-01T08:29:49.635849+00:00",
+  "duration_s": 0.097,
+  "exit_code": 0,
+  "files": {
+    "RUN.md": {
+      "bytes": 754,
+      "sha256": "d12fd35b0a8ec163f405377ff59bfebb01d4bdfb0bec6bb90713fa401996415b"
+    },
+    "command.txt": {
+      "bytes": 45,
+      "sha256": "0aa12f65a385fd9bc65ecbe82e9624a98b4112cedb8862e0e123a4a718866e0c"
+    },
+    "environment.md": {
+      "bytes": 143,
+      "sha256": "146d4c5b0d78f7e5115e29268a263c5780e262fc7440658b01c9bc23a457b071"
+    },
+    "logs/output.log": {
+      "bytes": 539,
+      "sha256": "b72ff24a291603f4eca90a217ced46ddd4579d5d7bca74e39b8799ce02864711"
+    },
+    "results/summary.txt": {
+      "bytes": 231,
+      "sha256": "101525db1a6bb9c209d8312c1b85dacb17bdec6727ce2fa2cc815d50576a2534"
+    }
+  },
+  "machine": "user-pc-windows",
+  "previous_manifest_sha256": "5ac36d750b77c060a22dce9f9291e907deb38f2b7da2a31a137b209d673f6245",
+  "previous_run_id": "2027-01-01_075009Z_nexus-router_aab5a52",
+  "run_id": "2027-01-01_082949Z_nxr27-footprint_ebf88b7",
+  "schema": "nexus.history-test.manifest.v1",
+  "verdict": "pass"
+}

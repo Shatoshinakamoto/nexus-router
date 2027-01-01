@@ -1,0 +1,16 @@
+{
+  "schema": "nexus-router.footprint.v1",
+  "llm_agent_credit": "Antigravity (Google DeepMind) — Gemini session (NXR-27)",
+  "node_version": "v24.21.0",
+  "platform": "win32",
+  "headless_core_dir": "open-sse/nexus",
+  "headless_core_files": 21,
+  "headless_core_bytes": 192330,
+  "headless_core_kib": 187.82,
+  "cold_import_ms": 36.72,
+  "warm_import_ms": 0.07,
+  "idle_rss_mib": 63.57,
+  "idle_heap_used_mib": 8.6,
+  "full_ui_dependency_count": 105,
+  "full_ui_standalone_status": "[UNMEASURED_NO_STANDALONE_BUILD]"
+}

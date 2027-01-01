@@ -1,0 +1,7 @@
+verdict: pass
+exit_code: 0
+duration_s: 0.097
+passed: 
+failed: 
+skipped: 
+summary: Measured open-sse/nexus disk size, cold/warm ESM import ms, idle RSS/heapUsed; full UI standalone marked UNMEASURED (LLM: Antigravity/Gemini)

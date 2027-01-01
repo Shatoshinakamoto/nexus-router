@@ -26,6 +26,12 @@ import { classifyNetworkTier, checkQueueStability, pickPowerOfTwo } from "./nexu
 import { estimateErasureStorage, evaluateRoofline } from "./nexusStorageRouter.js";
 import { evaluateNetBlackHoleGain, estimateMTTDL } from "./nexusSelfCost.js";
 import {
+  daemonRamBudgetMiB,
+  estimateLoopTokenCost,
+  selectTsChecker,
+  sliceDiagnosticsTopK,
+} from "./nexusRouteCGovernor.js";
+import {
   computeUnitCostPer1M,
   checkEconomicCorridor,
   simulateEcosystemTrajectory,
@@ -356,6 +362,62 @@ export function createNexusRouterServer(opts) {
           }
           throw err;
         }
+      }
+
+      if (m === "POST" && p === "/v1/nexus/route-c/governor") {
+        const parsed = await readJsonObject(req, MAX_PLAN_BODY_BYTES);
+        if (!parsed.ok) {
+          return sendJson(res, 400, { error: { message: parsed.error, code: "bad_request" } });
+        }
+        const { body } = parsed;
+        const out = { ok: true };
+        let computed = false;
+        if (Object.hasOwn(body, "diagnostics")) {
+          if (!Array.isArray(body.diagnostics)) {
+            return sendJson(res, 400, {
+              error: { message: "diagnostics must be an array", code: "bad_request" },
+            });
+          }
+          out.diagnostics = sliceDiagnosticsTopK(body.diagnostics, body.maxErrors);
+          computed = true;
+        }
+        if (Object.hasOwn(body, "loop_cost")) {
+          if (!body.loop_cost || typeof body.loop_cost !== "object" || Array.isArray(body.loop_cost)) {
+            return sendJson(res, 400, {
+              error: { message: "loop_cost must be an object", code: "bad_request" },
+            });
+          }
+          out.loop_cost = estimateLoopTokenCost(body.loop_cost);
+          computed = true;
+        }
+        if (Object.hasOwn(body, "freeOsRamMiB")) {
+          const val = Number(body.freeOsRamMiB);
+          if (!Number.isFinite(val) || val < 0) {
+            return sendJson(res, 400, {
+              error: { message: "freeOsRamMiB must be a non-negative number", code: "bad_request" },
+            });
+          }
+          out.daemon_ram_budget_mib = daemonRamBudgetMiB(val);
+          computed = true;
+        }
+        if (Object.hasOwn(body, "platform")) {
+          if (typeof body.platform !== "string" || !body.platform.trim()) {
+            return sendJson(res, 400, {
+              error: { message: "platform must be a non-empty string", code: "bad_request" },
+            });
+          }
+          out.ts_checker = selectTsChecker(body.platform);
+          computed = true;
+        }
+        if (!computed) {
+          return sendJson(res, 400, {
+            error: {
+              message: "provide at least one of diagnostics, loop_cost, freeOsRamMiB, or platform",
+              code: "bad_request",
+            },
+          });
+        }
+        return sendJson(res, 200, out);
       }
 
       if (m === "GET" && p === "/v1/presets") {
