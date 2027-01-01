@@ -1,0 +1,7 @@
+verdict: pass
+exit_code: 0
+duration_s: 4.250
+passed: 72
+failed: 0
+skipped: 0
+summary: 72/72 nexus tests pass, core <= 256 KB

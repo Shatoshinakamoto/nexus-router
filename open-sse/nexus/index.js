@@ -16,3 +16,5 @@ export * from "./nexusRouteCGovernor.js";
 export * from "./nexusUpstreamCompat.js";
 export * from "./nexusAbuseLimiter.js";
 export * from "./nexusOpsMetrics.js";
+export * from "./nexusUpstreamSyncV3858.js";
+export * from "./nexusWaitDagPhysicsGui.js";

@@ -1,0 +1,36 @@
+{
+  "area": "wave-n2-upstream-waitdag",
+  "branch_or_pr": "main",
+  "commit": "2dda4f9",
+  "date_utc": "2027-01-01T14:50:47.705570+00:00",
+  "duration_s": 4.25,
+  "exit_code": 0,
+  "files": {
+    "RUN.md": {
+      "bytes": 684,
+      "sha256": "1cce35273632e670c245c28b3ae20d4a8b1651b9e14964f14afb2924d3a165a3"
+    },
+    "command.txt": {
+      "bytes": 23,
+      "sha256": "6a42dbcd46b066e358877b087154596af13417afbf9fba876b38362760cb0823"
+    },
+    "environment.md": {
+      "bytes": 137,
+      "sha256": "c4b2f11729c775052f8ea4e94f359765d9781afcf38f1cdab6e2110fadf919f4"
+    },
+    "logs/output.log": {
+      "bytes": 10118,
+      "sha256": "a65965ec06615a0255ec628c5a31bece2de3d64c4189046c6468319dfe9db083"
+    },
+    "results/summary.txt": {
+      "bytes": 125,
+      "sha256": "9c06ff4579d2c1e8bc4856cd78acbb3b7242b5adc0d966a0c6df8fe41f356555"
+    }
+  },
+  "machine": "user-pc-windows",
+  "previous_manifest_sha256": "dcbdccd3f73dd0861076ca665124305efdaefe23a6b7a06e2937abc50874ae6f",
+  "previous_run_id": "2027-01-01_110759Z_nexus-router_461cf37",
+  "run_id": "2027-01-01_145047Z_wave-n2-upstream-waitdag_2dda4f9",
+  "schema": "nexus.history-test.manifest.v1",
+  "verdict": "pass"
+}
