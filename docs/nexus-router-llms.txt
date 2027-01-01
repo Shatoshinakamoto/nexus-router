@@ -1,0 +1,18 @@
+# nexus-router (offline agent contract)
+
+Role: Decentralized AI router merging OmniRoute (3.8.57) and 9Router NEXUS P2P features with deduplicated peer catalogs, tier routing, and tenant-scoped peer moderation.
+
+## Capability Contracts
+- `GET /v1/models`: needs=[auth.api_key] fails=[oversize_catalog,gateway_unreachable] provide=[catalog.deduped]
+- `POST /v1/chat/completions` / `/v1/messages`: needs=[auth.api_key,net.gateway] fails=[blocked_peer,bad_selector,429_rate_limited,503_no_eligible_peer] provide=[llm.stream]
+- `GET/POST /v1/nexus/peers`: needs=[auth.api_key] fails=[bad_peer_id,admin_required] provide=[peers.inspect,peers.block]
+- `GET /v1/nexus/metrics`: needs=[auth.api_key] fails=[unauthorized] provide=[metrics.prometheus]
+
+## Safety Invariants
+- Deduplicated catalog: 50 peers serving 1 model emit 1 canonical row with `peer_count`.
+- Consumer blocks emit `X-P2P-Exclude-Peers` (`peer-[0-9a-f]{24}`, max 64); admin bans require admin key.
+- Raw API keys are redacted/hashed; HTTPS required off-loopback; `redirect: "error"`.
+
+## Fast Verification
+- `npm run test:nexus`
+- `python scripts/history_test.py verify`
