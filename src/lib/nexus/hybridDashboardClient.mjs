@@ -1118,3 +1118,184 @@ export async function requestGovernanceEvaluate({
   if (!raw.ok) return raw;
   return validateGovernanceEvaluateResponse(raw.data, input?.mode);
 }
+
+// --- Pre-Download Physics Advisor & Auto-Offload Client (NXH-W12-03 / NXH-W11-02) ---
+
+export const PHYSICS_ADVISOR_ROUTE_PATH = "/api/nexus/physics-advisor";
+export const PHYSICS_ADVISOR_SCHEMA_ID = "nexus.physics_advisor.v1";
+
+/**
+ * Validates and serializes a payload for `POST /api/nexus/physics-advisor`
+ * within the 16 KiB safety cap (CWE-20, CWE-400).
+ */
+export function buildPhysicsAdvisorRequest(payload) {
+  if (!isRecord(payload)) {
+    return { ok: false, error: mapSafeClientError("invalid_request") };
+  }
+  const cleaned = cloneSafeValue(payload);
+  if (!isRecord(cleaned) || Object.keys(cleaned).length === 0) {
+    return { ok: false, error: mapSafeClientError("invalid_request") };
+  }
+  let serialized;
+  try {
+    serialized = JSON.stringify(cleaned);
+  } catch {
+    return { ok: false, error: mapSafeClientError("invalid_request") };
+  }
+  const byteLength = utf8ByteLength(serialized);
+  if (byteLength > MAX_PLAN_BODY_BYTES) {
+    return { ok: false, error: mapSafeClientError("payload_too_large") };
+  }
+  return { ok: true, route: PHYSICS_ADVISOR_ROUTE_PATH, body: cleaned, serialized, byteLength };
+}
+
+/**
+ * Strictly validates responses from `GET` or `POST /api/nexus/physics-advisor`.
+ */
+export function validatePhysicsAdvisorResponse(data, { expectPresets = false } = {}) {
+  if (!isRecord(data) || data.ok !== true || data.schema !== PHYSICS_ADVISOR_SCHEMA_ID) {
+    return { ok: false, error: mapSafeClientError("invalid_response") };
+  }
+  if (data.interrupts_foreground !== false) {
+    return { ok: false, error: mapSafeClientError("invalid_response") };
+  }
+  if (expectPresets) {
+    if (
+      !isRecord(data.defaultOffloadConfig) ||
+      data.defaultOffloadConfig.default_enabled !== false ||
+      !Array.isArray(data.modelPresets) ||
+      !Array.isArray(data.drivePresets)
+    ) {
+      return { ok: false, error: mapSafeClientError("invalid_response") };
+    }
+    return {
+      ok: true,
+      schema: PHYSICS_ADVISOR_SCHEMA_ID,
+      defaultOffloadConfig: cloneSafeValue(data.defaultOffloadConfig),
+      modelPresets: cloneSafeValue(data.modelPresets),
+      drivePresets: cloneSafeValue(data.drivePresets),
+      bannedAntiPatterns: Array.isArray(data.bannedAntiPatterns)
+        ? cloneSafeValue(data.bannedAntiPatterns)
+        : [],
+      interrupts_foreground: false,
+    };
+  }
+  const physics = data.physics === null || data.physics === undefined ? null : cloneSafeValue(data.physics);
+  const offload = data.offload === null || data.offload === undefined ? null : cloneSafeValue(data.offload);
+  if (physics === null && offload === null) {
+    return { ok: false, error: mapSafeClientError("invalid_response") };
+  }
+  if (offload !== null && offload.interrupts_foreground !== false) {
+    return { ok: false, error: mapSafeClientError("invalid_response") };
+  }
+  return {
+    ok: true,
+    schema: PHYSICS_ADVISOR_SCHEMA_ID,
+    physics,
+    offload,
+    interrupts_foreground: false,
+  };
+}
+
+/**
+ * Fetches presets and default (`default_enabled: false`) offload config from
+ * `GET /api/nexus/physics-advisor` (loopback-only, no polling, no redirects).
+ */
+export async function requestPhysicsAdvisorPresets({
+  baseUrl = DEFAULT_LOOPBACK_BASE_URL,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+} = {}) {
+  const checked = assertLoopbackBaseUrl(baseUrl);
+  if (!checked.ok) return { ok: false, error: checked.error };
+  if (typeof fetchImpl !== "function") return { ok: false, error: mapSafeClientError("offline") };
+
+  let res;
+  try {
+    res = await fetchImpl(`${checked.origin}${PHYSICS_ADVISOR_ROUTE_PATH}`, {
+      method: "GET",
+      redirect: "error",
+      cache: "no-store",
+      credentials: "omit",
+      signal: AbortSignal.timeout(clampTimeoutMs(timeoutMs)),
+    });
+  } catch (err) {
+    return { ok: false, error: mapSafeClientError(err) };
+  }
+  if (!res || res.type === "opaqueredirect") {
+    return { ok: false, error: mapSafeClientError("redirect_blocked") };
+  }
+  if (res.status !== 200) {
+    return { ok: false, error: mapSafeClientError(res.status) };
+  }
+  let text;
+  try {
+    text = await res.text();
+  } catch (err) {
+    return { ok: false, error: mapSafeClientError(err) };
+  }
+  if (utf8ByteLength(text) > MAX_RESPONSE_BYTES) {
+    return { ok: false, error: mapSafeClientError("response_too_large") };
+  }
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, error: mapSafeClientError("invalid_response") };
+  }
+  return validatePhysicsAdvisorResponse(data, { expectPresets: true });
+}
+
+/**
+ * Evaluates physics & research auto-offload via `POST /api/nexus/physics-advisor`
+ * (loopback-only, no polling, no redirects).
+ */
+export async function requestPhysicsAdvisorEvaluation({
+  baseUrl = DEFAULT_LOOPBACK_BASE_URL,
+  payload,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+} = {}) {
+  const checked = assertLoopbackBaseUrl(baseUrl);
+  if (!checked.ok) return { ok: false, error: checked.error };
+  const built = buildPhysicsAdvisorRequest(payload);
+  if (!built.ok) return { ok: false, error: built.error };
+  if (typeof fetchImpl !== "function") return { ok: false, error: mapSafeClientError("offline") };
+
+  let res;
+  try {
+    res = await fetchImpl(`${checked.origin}${PHYSICS_ADVISOR_ROUTE_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: built.serialized,
+      redirect: "error",
+      cache: "no-store",
+      credentials: "omit",
+      signal: AbortSignal.timeout(clampTimeoutMs(timeoutMs)),
+    });
+  } catch (err) {
+    return { ok: false, error: mapSafeClientError(err) };
+  }
+  if (!res || res.type === "opaqueredirect") {
+    return { ok: false, error: mapSafeClientError("redirect_blocked") };
+  }
+  if (res.status !== 200) {
+    return { ok: false, error: mapSafeClientError(res.status) };
+  }
+  let text;
+  try {
+    text = await res.text();
+  } catch (err) {
+    return { ok: false, error: mapSafeClientError(err) };
+  }
+  if (utf8ByteLength(text) > MAX_RESPONSE_BYTES) {
+    return { ok: false, error: mapSafeClientError("response_too_large") };
+  }
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, error: mapSafeClientError("invalid_response") };
+  }
+  return validatePhysicsAdvisorResponse(data, { expectPresets: false });
+}
