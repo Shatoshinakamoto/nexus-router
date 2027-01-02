@@ -28,16 +28,72 @@ Commits and pull requests carry no credit for AI tools (Hard Rule 16 in `AGENTS.
 
 ## Open goals, in order
 
+Checked against branch `main` on 2027-01-02. The server that ships is `open-sse/nexus/nexusHttpProxy.js`, started by
+`bin/nexus-router.mjs`. Several parts exist in `open-sse/nexus/` but that server does not call them yet.
+
+### 1. `NXR-26` headless core package: the packed package does not load
+
+`packages/nexus-router-core/index.js` re-exports `../../open-sse/nexus/index.js`, and `files` lists only `index.js` and
+`package.json`. A packed copy fails on import with `ERR_MODULE_NOT_FOUND` (reproduced 2027-01-02).
+
+1. Add a test first: `npm pack` the package into an empty folder, unpack it, import `index.js`. It must fail today.
+2. Copy `open-sse/nexus/` into the package at pack time (a `prepack` script) or move the source there and re-export it from
+   the old path. One source only; no hand-kept copy. Check what those modules import outside their own folder.
+3. Keep `dependencies` empty. Add the test to `security-and-sbom.yml`, which today checks only the dependency list.
+
+Check: the new test passes; unpacked size under 25 MiB; `test:nexus` passes against the packed copy.
+
+### 2. `NXR-35` abuse protection: connect the limiter
+
+`NexusAbuseLimiter` (`nexusAbuseLimiter.js`) has no caller.
+
+1. Read its methods and tests. Call it in the proxy after the key check and before any upstream request, keyed by the
+   caller's key, or by the socket address when no key is set. Never by a forwarded-for header.
+2. Refuse with `429` or `503` and `Retry-After`. Release the slot when the stream ends or the client goes away.
+3. Limits come from settings, with safe defaults. Add the alert hook to a log line first, a webhook only when configured.
+
+Check: flood and burst tests through the real server; a forged forwarded address does not reset the count.
+
+### 3. `NXR-36` drain, reload, metrics: finish the wiring
+
+`GET /v1/nexus/metrics` already answers from the proxy. `createDrainController` and `createAtomicConfigReloader`
+(`nexusOpsMetrics.js`) have no caller, and `bin/nexus-router.mjs` handles no signal.
+
+1. In `bin/`, on `SIGTERM` and `SIGINT`: stop taking new requests, wait for open streams up to a limit, then exit.
+2. Track each request through the drain controller in the proxy.
+3. Reload settings with the reloader; a bad file keeps the old settings and says why. `SIGHUP` does not exist on Windows,
+   so also watch the file or offer a key-protected route.
+4. Decide whether metrics need a key on loopback (the row says they are behind sign-in); write a test either way.
+
+Check: a drain test with an open stream loses no token; a broken settings file changes nothing.
+
+### 4. `NXR-33` supply chain CI
+
+`security-and-sbom.yml` runs the nexus tests and writes a short component list of direct dependencies.
+
+1. Add `npm audit --audit-level=high` and a `gitleaks` step.
+2. Replace the hand-made list with a real SBOM of the locked tree (`npm sbom --sbom-format cyclonedx`).
+3. Build the image from `Dockerfile` (it already runs as `node`), pin every `FROM` by digest, add provenance.
+4. Pin actions by commit hash.
+
+Check: a planted high finding turns the job red; two builds of one commit give the same digest, or the row records why not.
+
+### 5. `NXR-32` TLS, sign-in, per-tenant quotas
+
+The reverse proxy guide exists (`docs/PRODUCTION-TLS-AND-REVERSE-PROXY.md`), and the server refuses a non-loopback bind
+without a key. Missing: sign-in per person and quotas per tenant in the headless server.
+
+1. Write the threat model first. 2. Give each key a tenant id. 3. Store counts per tenant with an atomic write, and reuse
+the limiter from step 2. 4. Add OIDC only after keys with tenants work.
+
+Check: tenant A cannot read or spend tenant B's quota, including after a restart.
+
+### 6. `NXR-27`, `NXR-08`, `NXR-25`
+
 | Row | Steps | Check |
 |---|---|---|
-| `NXR-26` headless core package | list what `nexus-router-core` needs; move UI, browser and cloud packages out of its dependencies; load optional tools only when asked | packed size under 25 MiB unpacked; `test:nexus` passes on the packed package alone |
-| `NXR-27` footprint (partly done) | the headless core is measured; measure the full UI: install size, startup, idle and peak memory, cold and warm | numbers archived on a named computer; no `[UNMEASURED]` left |
-| `NXR-32` TLS, sign-in, multi-tenant quotas | design first (threat model), then quota storage per tenant, then the reverse proxy guide | one tenant cannot read or use another's quota; TLS cannot be turned off by accident |
-| `NXR-33` supply chain CI | `npm audit`, `gitleaks`, SBOM, provenance, non-root image pinned by digest | no critical or high finding; the same source gives the same image digest |
-| `NXR-35` abuse protection | per-key request and token limits, alert hook, `429`/`503` with a retry time | flood and burst tests, including a forged client address header |
-| `NXR-36` reload, drain, metrics | reload configuration without restart, finish running streams on `SIGTERM`, `/metrics` behind sign-in | drain test with active streams loses no token; metrics refuse a caller without a key |
-| `NXR-25` publish to npm | prepare the package and a clean install smoke on Windows and Linux; **the owner approves the package name and presses publish** | smoke log for both systems |
-| `NXR-08` three-way benchmark | same computer, same model, cold and warm, against the engine's router and 9router | latency, memory and throughput table, archived |
+| `NXR-27` footprint | headless core is measured; measure the full interface: size, startup, idle and peak memory, cold and warm | archived on a named computer |
+| `NXR-08` benchmark | same computer and model, against the engine's router and 9router (`docs/BENCHMARK-NXR08.md`) | latency, memory and throughput table, archived |
+| `NXR-25` publish | after `NXR-26`; clean install smoke on Windows and Linux; **the owner approves the name and publishes** | smoke logs |
 
-Screens: the dashboard pictures are under `docs/screenshots/`. None of the open rows adds a screen. If one does, keep
-"pick instead of type", add a Playwright test, and put a new picture beside the old ones.
+Screens: the dashboard pictures are under `docs/screenshots/`. None of these rows adds a screen.
