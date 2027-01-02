@@ -612,8 +612,8 @@ export function createBoundedDecodeQueue(options = {}) {
         };
         if (signal) signal.addEventListener("abort", onAbort, { once: true });
         if (timeoutMs > 0) {
+          // Bounded timeout cleared in cleanup(); intentionally NOT unref'd so awaiting callers always settle.
           timer = setTimeout(() => finishFail("timeout"), timeoutMs);
-          if (typeof timer.unref === "function") timer.unref();
         }
         waiters.push(entry);
       });
