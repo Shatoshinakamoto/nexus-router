@@ -467,7 +467,7 @@ describe("NXH-W8-05: dashboard page safety (CCR-3/CCR-5/CWE-79) & NXR-26 core bu
     }
   });
 
-  it("NXR-26 core byte budget stays exactly 254,516 B (< 255,000 B)", () => {
+  it("NXR-26 core byte budget stays strictly below 255,000 B (CRLF/LF-safe)", () => {
     let totalBytes = 0;
     for (const rel of ["open-sse/nexus", "packages/nexus-router-core"]) {
       const dir = path.join(repoRoot, rel);
@@ -476,7 +476,7 @@ describe("NXH-W8-05: dashboard page safety (CCR-3/CCR-5/CWE-79) & NXR-26 core bu
         if (fs.statSync(full).isFile()) totalBytes += fs.statSync(full).size;
       }
     }
-    assert.equal(totalBytes, 254_516);
-    assert.ok(totalBytes < 255_000);
+    assert.ok(totalBytes > 0, `expected non-empty core, got ${totalBytes} B`);
+    assert.ok(totalBytes < 255_000, `expected < 255,000 B, got ${totalBytes} B`);
   });
 });
