@@ -94,6 +94,7 @@ Technical documentation for developers and contributors.
 Cross-cutting runtime guides and development context.
 
 - [DEVELOPER-ENVIRONMENT.md](DEVELOPER-ENVIRONMENT.md) — Developer environment notes.
+- [roadmap/BUILD-GUIDE.md](roadmap/BUILD-GUIDE.md) — How to build the open NEXUS Router goals and how each is checked.
 - [DEVIN_CLAUDE_BRIDGE.md](DEVIN_CLAUDE_BRIDGE.md) — Devin Claude Bridge.
 - [OMNIROUTE_ALLOCATION_HANDOFF.md](OMNIROUTE_ALLOCATION_HANDOFF.md) — OmniRoute Allocation Handoff.
 - [OMNIROUTE_PROVIDER_FAILOVER.md](OMNIROUTE_PROVIDER_FAILOVER.md) — OmniRoute Provider Failover.
